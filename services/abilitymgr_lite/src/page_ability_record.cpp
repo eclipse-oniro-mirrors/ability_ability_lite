@@ -256,7 +256,7 @@ AbilityMsStatus PageAbilityRecord::StartAbility()
 {
     if (appRecord_ == nullptr) {
         // If process is not exist, start process.
-        appRecord_ = AppManager::GetInstance().StartAppProcess(bundleInfo_);
+        appRecord_ = AppManager::GetInstance().StartAppProcess(bundleInfo_, abilityInfo_);
         if (appRecord_ == nullptr) {
             return AbilityMsStatus::ProcessStatus("start app process fail");
         }
@@ -270,7 +270,7 @@ AbilityMsStatus PageAbilityRecord::StartService()
 {
     if (appRecord_ == nullptr) {
         // If process is not exist, start process.
-        appRecord_ = AppManager::GetInstance().StartAppProcess(bundleInfo_);
+        appRecord_ = AppManager::GetInstance().StartAppProcess(bundleInfo_, abilityInfo_);
         if (appRecord_ == nullptr) {
             return AbilityMsStatus::ProcessStatus("start app process fail");
         }

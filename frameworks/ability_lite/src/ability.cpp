@@ -72,7 +72,7 @@ void Ability::OnActive(const Want &want)
 
 #ifdef ABILITY_WINDOW_SUPPORT
     DeliverAbilityLifecycle(ACTIVE, &want);
-    if ((abilityWindow_ != nullptr) && (abilityState_ == STATE_BACKGROUND)) {
+    if (abilityWindow_ != nullptr) {
         abilityWindow_->OnPostAbilityActive();
     }
 #endif

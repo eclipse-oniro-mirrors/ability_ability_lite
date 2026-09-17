@@ -46,7 +46,8 @@
             "sub_component": [
                 "//foundation/ability/ability_lite/frameworks/ability_lite:aafwk_abilitykit_lite",
                 "//foundation/ability/ability_lite/frameworks/abilitymgr_lite:aafwk_abilityManager_lite",
-                "//foundation/ability/ability_lite/services/abilitymgr_lite:aafwk_services_lite"
+                "//foundation/ability/ability_lite/services/abilitymgr_lite:aafwk_services_lite",
+                "//foundation/ability/ability_lite/interfaces/kits/native_capi:ohability_lite"
             ],
             "inner_kits": [],
             "test": []

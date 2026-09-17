@@ -28,6 +28,11 @@ public:
 
     void SetRootView(RootView *rootView, int16_t x = 0, int16_t y = 0);
 
+    bool HasAttachedRootView() const
+    {
+        return isWindowAttached_ && window_ != nullptr;
+    }
+
     void OnPostAbilityStart();
     void OnPostAbilityActive();
     void OnPostAbilityBackground();

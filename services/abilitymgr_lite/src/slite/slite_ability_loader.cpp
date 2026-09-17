@@ -33,22 +33,29 @@ void SliteAbilityLoader::SetAbilityCreatorFunc(SliteAbilityType type, SliteAbili
     }
 }
 
-SliteAbility *SliteAbilityLoader::CreateAbility(SliteAbilityType type, const char *bundleName)
+void SliteAbilityLoader::SetUserData(void *userData)
 {
+    userData_ = userData;
+}
+
+SliteAbility *SliteAbilityLoader::CreateAbility(SliteAbilityType type, const char *bundleName, void *userData)
+{
+    void *data = (userData != nullptr) ? userData : userData_;
     switch (type) {
         case SliteAbilityType::JS_ABILITY:
             if (jsAbilityCreatorFunc_ != nullptr) {
-                return jsAbilityCreatorFunc_(bundleName);
+                return jsAbilityCreatorFunc_(bundleName, data);
             }
             break;
         case SliteAbilityType::NATIVE_ABILITY:
             if (nativeAbilityCreatorFunc_ != nullptr) {
-                return nativeAbilityCreatorFunc_(bundleName);
+                return nativeAbilityCreatorFunc_(bundleName, data);
             }
             break;
         default:
             break;
     }
+    userData_ = nullptr;
     return nullptr;
 }
 

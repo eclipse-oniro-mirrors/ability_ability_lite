@@ -32,19 +32,7 @@ namespace {
     constexpr static uint16_t STORE_LIST_CAPACITY = 10240;
 }
 
-AbilityServiceManager::~AbilityServiceManager()
-{
-    for (const auto &storeArgs : storeList_) {
-        if (storeArgs == nullptr) {
-            continue;
-        }
-        if (storeArgs->sid != nullptr) {
-            delete storeArgs->sid;
-        }
-        delete storeArgs;
-    }
-    storeList_.clear();
-}
+AbilityServiceManager::~AbilityServiceManager() = default;
 
 int AbilityServiceManager::ConnectAbility(const Want &want, const IAbilityConnection &conn,
                                           uint64_t token, void *storeArg)
@@ -54,94 +42,93 @@ int AbilityServiceManager::ConnectAbility(const Want &want, const IAbilityConnec
         return ERR_INVALID_PARAM;
     }
 
-    StoreArgs *storeArgs = AddStoreArgs(conn, storeArg);
+    auto storeArgs = AddStoreArgs(conn, storeArg);
     if (storeArgs == nullptr) {
         return ERR_INVALID_PARAM;
     }
     AbilityMsClient::GetInstance().Initialize();
 
-    objectStub_.func = ConnectAbilityCallBack;
-    objectStub_.args = (void*)storeArgs;
-    objectStub_.isRemote = false;
-    storeArgs->sid->handle = IPC_INVALID_HANDLE;
-    storeArgs->sid->token = SERVICE_TYPE_ANONYMOUS;
-    storeArgs->sid->cookie = reinterpret_cast<uintptr_t>(&objectStub_);
-
-    int32_t result = AbilityMsClient::GetInstance().ScheduleAms(&want, token, storeArgs->sid, CONNECT_ABILITY);
+    int32_t result = AbilityMsClient::GetInstance().ScheduleConnection(&want, token,
+        storeArgs->endpoint, CONNECT_ABILITY);
     if (result != EC_SUCCESS) {
-        RemoveStoreArgs(nullptr, storeArgs);
-        delete storeArgs->sid;
-        delete storeArgs;
+        FindById(storeArgs->id, true);
     }
     return result;
 }
 
 int AbilityServiceManager::DisconnectAbility(const IAbilityConnection &conn, uint64_t token)
 {
-    StoreArgs *storeArgs = RemoveStoreArgs(&conn, nullptr);
-    if (storeArgs == nullptr) {
-        HILOG_INFO(HILOG_MODULE_APP, "no need to disconnect");
+    auto store = FindStore(conn);
+    if (!store) {
         return ERR_INVALID_PARAM;
     }
-    int result = AbilityMsClient::GetInstance().ScheduleAms(nullptr, token, storeArgs->sid, DISCONNECT_ABILITY);
-
-    ClearStore(storeArgs);
+    int result = AbilityMsClient::GetInstance().ScheduleConnection(nullptr, token, store->endpoint, DISCONNECT_ABILITY);
+    if (result == EC_SUCCESS) {
+        FindById(store->id, true);
+    }
     return result;
 }
 
-StoreArgs *AbilityServiceManager::AddStoreArgs(const IAbilityConnection &conn, void *storeArg)
+AbilityServiceManager::Store AbilityServiceManager::AddStoreArgs(const IAbilityConnection &conn, void *arg)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (GetStoreArgs(conn) != nullptr) {
-        HILOG_ERROR(HILOG_MODULE_APP, "func has already used");
+    for (const auto &store : storeList_) {
+        if (store->conn == &conn) {
+            return nullptr;
+        }
+    }
+    if (storeList_.size() >= STORE_LIST_CAPACITY || nextId_ == UINTPTR_MAX) {
         return nullptr;
     }
-    if (storeList_.size() >= STORE_LIST_CAPACITY) {
-        HILOG_ERROR(HILOG_MODULE_APP, "can not add more storeArgs, capacity overflow");
+    auto store = std::make_shared<StoreArgs>();
+    store->conn = &conn;
+    store->callbacks = conn;
+    store->storeArg = arg;
+    store->id = ++nextId_;
+    store->stub.func = ConnectAbilityCallBack;
+    store->stub.args = reinterpret_cast<void *>(store->id);
+    store->stub.isRemote = false;
+    SvcIdentity sid {IPC_INVALID_HANDLE, SERVICE_TYPE_ANONYMOUS, reinterpret_cast<uintptr_t>(&store->stub)};
+    IpcIoInit(&store->endpoint, store->endpointBuffer, sizeof(store->endpointBuffer), 1);
+    if (!WriteRemoteObject(&store->endpoint, &sid)) {
         return nullptr;
     }
-    StoreArgs *storeArgs = new StoreArgs();
-    storeArgs->conn = &conn;
-    storeArgs->storeArg = storeArg;
-    storeArgs->sid = new SvcIdentity();
-    storeList_.emplace_back(storeArgs);
-
-    return storeArgs;
+    storeList_.push_back(store);
+    return store;
 }
 
-StoreArgs *AbilityServiceManager::GetStoreArgs(const IAbilityConnection &conn) const
+AbilityServiceManager::Store AbilityServiceManager::FindStore(const IAbilityConnection &conn)
 {
-    for (const auto storeArgs : storeList_) {
-        if (storeArgs->conn == &conn) {
-            return storeArgs;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto &store : storeList_) {
+        if (store->conn == &conn) {
+            return store;
         }
     }
     return nullptr;
 }
 
-StoreArgs *AbilityServiceManager::RemoveStoreArgs(const IAbilityConnection *conn, StoreArgs *storeArgs)
+AbilityServiceManager::Store AbilityServiceManager::FindById(uintptr_t id, bool remove)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (storeArgs == nullptr) {
-        storeArgs = GetStoreArgs(*conn);
+    for (auto it = storeList_.begin(); it != storeList_.end(); ++it) {
+        auto store = *it;
+        if (store->id == id) {
+            if (remove) {
+                storeList_.erase(it);
+            }
+            return store;
+        }
     }
-    storeList_.remove(storeArgs);
-
-    return storeArgs;
+    return nullptr;
 }
 
 int32_t AbilityServiceManager::ConnectAbilityCallBack(uint32_t code, IpcIo *data, IpcIo *reply, MessageOption option)
 {
-    // param check
-    StoreArgs *storeArgs = static_cast<StoreArgs *>(option.args);
-    if (storeArgs == nullptr || storeArgs->conn == nullptr ||
-        storeArgs->conn->OnAbilityConnectDone == nullptr || storeArgs->conn->OnAbilityDisconnectDone == nullptr) {
-        HILOG_ERROR(HILOG_MODULE_APP, "storeArgs or callback func or ipcMsg is null");
-        AbilityServiceManager::GetInstance().RemoveStoreArgs(nullptr, storeArgs);
-        ClearStore(storeArgs);
+    if (data == nullptr || (code != SCHEDULER_ABILITY_CONNECT && code != SCHEDULER_ABILITY_CONNECT_FAIL &&
+        code != SCHEDULER_ABILITY_DISCONNECT)) {
         return ERR_INVALID_PARAM;
     }
-
     int resultCode = (code != SCHEDULER_ABILITY_CONNECT_FAIL) ? 0 : -1;
 
     SvcIdentity *serviceSid = nullptr;
@@ -162,27 +149,15 @@ int32_t AbilityServiceManager::ConnectAbilityCallBack(uint32_t code, IpcIo *data
     if (!DeserializeElement(&elementName, data)) {
         resultCode = -1;
     }
-    if (code == SCHEDULER_ABILITY_DISCONNECT) {
-        storeArgs->conn->OnAbilityDisconnectDone(&elementName, resultCode, storeArgs->storeArg);
-    } else {
-        storeArgs->conn->OnAbilityConnectDone(&elementName, serviceSid, resultCode,  storeArgs->storeArg);
+    bool terminal = code != SCHEDULER_ABILITY_CONNECT || resultCode != 0;
+    auto store = GetInstance().FindById(reinterpret_cast<uintptr_t>(option.args), terminal);
+    if (store && code == SCHEDULER_ABILITY_DISCONNECT) {
+        store->callbacks.OnAbilityDisconnectDone(&elementName, resultCode, store->storeArg);
+    } else if (store) {
+        store->callbacks.OnAbilityConnectDone(&elementName, serviceSid, resultCode, store->storeArg);
     }
-    if (code != SCHEDULER_ABILITY_CONNECT || resultCode == -1) {
-        AbilityServiceManager::GetInstance().RemoveStoreArgs(nullptr, storeArgs);
-        ClearStore(storeArgs);
-    }
-
     ClearElement(&elementName);
     return ERR_NONE;
 }
 
-void AbilityServiceManager::ClearStore(StoreArgs *storeArgs)
-{
-    if ((storeArgs == nullptr) || (storeArgs->sid == nullptr)) {
-        HILOG_INFO(HILOG_MODULE_APP, "no need to clear storeArgs");
-        return;
-    }
-    delete storeArgs->sid;
-    delete storeArgs;
-}
 } // namespace OHOS

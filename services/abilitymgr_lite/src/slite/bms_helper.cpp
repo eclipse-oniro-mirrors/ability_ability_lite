@@ -147,6 +147,14 @@ uint8_t BMSHelper::QueryAbilitySvcInfo(const Want *want, AbilitySvcInfo *svcInfo
     svcInfo->bundleName = OHOS::Utils::Strdup(abilityInfo.bundleName);
     svcInfo->path = OHOS::Utils::Strdup(abilityInfo.srcPath);
     svcInfo->isNativeApp = false;
+    BundleInfo bundleInfo;
+    memset_s(&bundleInfo, sizeof(BundleInfo), 0, sizeof(BundleInfo));
+    if (GetBundleInfo(abilityInfo.bundleName, 0, &bundleInfo) == 0) {
+#if defined(OHOS_APPEXECFWK_BMS_BUNDLEMANAGER) || defined(_MINI_BMS_)
+        svcInfo->isNativeApp = bundleInfo.isNativeApp;
+#endif
+        ClearBundleInfo(&bundleInfo);
+    }
     ClearAbilityInfo(&abilityInfo);
     return ERR_OK;
 #else

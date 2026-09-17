@@ -25,6 +25,7 @@
 namespace OHOS {
 const unsigned int ERROR_SLEEP_TIMES = 300000;
 const unsigned int RETRY_TIMES = 20;
+const unsigned int IPC_IO_MAX_SPLICE_COUNT = 3;
 
 static int32_t Callback(void *owner, int code, IpcIo *reply)
 {
@@ -71,6 +72,21 @@ int AbilityMsClient::SchedulerLifecycleDone(uint64_t token, int state) const
     return amsProxy_->Invoke(amsProxy_, ABILITY_TRANSACTION_DONE, &req, nullptr, Callback);
 }
 
+int AbilityMsClient::ScheduleConnection(const Want *want, uint64_t token, IpcIo &endpoint, int commandType) const
+{
+    if (amsProxy_ == nullptr) {
+        return PARAM_NULL_ERROR;
+    }
+    IpcIo req;
+    char buffer[MAX_IO_SIZE];
+    IpcIoInit(&req, buffer, sizeof(buffer), IPC_IO_MAX_SPLICE_COUNT);
+    if ((token != 0 && !WriteUint64(&req, token)) || !IpcIoAppend(&req, &endpoint) ||
+        (want != nullptr && !SerializeWant(&req, want))) {
+        return SERIALIZE_ERROR;
+    }
+    return amsProxy_->Invoke(amsProxy_, commandType, &req, nullptr, Callback);
+}
+
 int AbilityMsClient::ScheduleAms(const Want *want, uint64_t token, const SvcIdentity *sid, int commandType) const
 {
     if (amsProxy_ == nullptr) {
@@ -78,7 +94,7 @@ int AbilityMsClient::ScheduleAms(const Want *want, uint64_t token, const SvcIden
     }
     IpcIo req;
     char data[MAX_IO_SIZE];
-    IpcIoInit(&req, data, MAX_IO_SIZE, 3);
+    IpcIoInit(&req, data, MAX_IO_SIZE, IPC_IO_MAX_SPLICE_COUNT);
     if (token != 0) {
         WriteUint64(&req, token);
     }

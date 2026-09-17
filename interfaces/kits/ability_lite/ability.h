@@ -208,6 +208,7 @@ private:
     IpcObjectStub objectStub_;
 
     friend class AbilityThread;
+    friend class NativeAbilityAdapter;
 #ifdef ABILITY_WINDOW_SUPPORT
     friend class AbilitySliceManager;
 #endif

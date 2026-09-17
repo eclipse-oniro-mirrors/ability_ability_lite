@@ -32,7 +32,7 @@ public:
         return instance;
     }
     ~AppManager() = default;
-    AppRecord *StartAppProcess(const BundleInfo &bundleInfo);
+    AppRecord *StartAppProcess(const BundleInfo &bundleInfo, const AbilityInfo &entry);
     AbilityMsStatus TerminateAppProcess(const char *bundleName);
     const AppRecord *GetAppRecordByToken(uint64_t token, pid_t callingPid);
     AppRecord *GetAppRecordByBundleName(const char *bundleName);

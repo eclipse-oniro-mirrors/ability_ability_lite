@@ -16,6 +16,7 @@
 #include "ability_main.h"
 
 #include <cerrno>
+#include <cstdlib>
 #include <climits>
 
 #include "ability_thread.h"
@@ -30,7 +31,9 @@ int AbilityMain(const char *token)
     if (token == nullptr) {
         return -1;
     }
-    ResetIpc();
+    if (std::getenv("OHOS_NATIVE_TOKEN") == nullptr) {
+        ResetIpc();
+    }
     char *endPtr = nullptr;
     errno = 0;
     uint64_t tokenId = std::strtoull(token, &endPtr, HEX);
@@ -40,6 +43,5 @@ int AbilityMain(const char *token)
         return -1;
     }
 
-    OHOS::AbilityThread::ThreadMain(tokenId);
-    return 0;
+    return OHOS::AbilityThread::ThreadMain(tokenId);
 }
