@@ -17,6 +17,7 @@
 
 #include "ability_kit_command.h"
 #include "ability_message_id.h"
+#include "ability_preload_manager.h"
 #include "adapter.h"
 #include "app_manager.h"
 #include "bundle_info.h"
@@ -111,6 +112,11 @@ void AbilityMgrHandler::ServiceMsgProcess(const Request &request)
             AdapterFree(bundleName);
             break;
         }
+        case AMS_IDLE_CHECK: {
+            // FEAT-20260729-001: preload seam — idle check from the feature timer
+            PreloadManager::GetInstance().OnIdleCheck();
+            break;
+        }
         default: {
             PRINTI("AbilityMgrHandler", "unknown msgId");
             break;
@@ -122,6 +128,10 @@ void AbilityMgrHandler::OnServiceInited()
 {
     PRINTD("AbilityMgrHandler", "start");
     StartKeepAliveApps();
+    // FEAT-20260729-001: preload seam — hand the manager its collaborators and
+    // let it recover the preload state after an ams restart
+    PreloadManager::GetInstance().Init(&abilityWorker_, &bundleMsClient_);
+    PreloadManager::GetInstance().OnServiceInited();
 }
 
 void AbilityMgrHandler::StartKeepAliveApps()
@@ -179,6 +189,13 @@ int AbilityMgrHandler::StartAbility(const Want *want, pid_t callingUid)
     PRINTD("AbilityMgrHandler", "start");
     CHECK_NULLPTR_RETURN_CODE(want, "AbilityMgrHandler", "invalid argument", EC_FAILURE);
     CHECK_NULLPTR_RETURN_CODE(want->element, "AbilityMgrHandler", "invalid argument", EC_FAILURE);
+
+    // FEAT-20260729-001: preload seam — the feature may fully serve this request
+    // by resuming an already preloaded and suspended app; otherwise fall back
+    // to the standard start path below
+    if (PreloadManager::GetInstance().OnStartAbility(*want)) {
+        return EC_SUCCESS;
+    }
 
     // Query BundleInfo note: bundleInfo not need clear
     BundleInfo bundleInfo = {};
@@ -241,11 +258,23 @@ void AbilityMgrHandler::RestartApp(const char *bundleName)
 {
     PRINTD("AbilityMgrHandler", "start %{public}s", bundleName);
     CHECK_NULLPTR_RETURN(bundleName, "AbilityMgrHandler", "invalid argument");
+    // FEAT-20260729-001: preload seam — drop the app's preload registration
+    PreloadManager::GetInstance().OnAppRestart(bundleName);
     // Query BundleInfo
     BundleInfo bundleInfo = {};
     AbilityMsStatus status = bundleMsClient_.QueryBundleInfo(bundleName, &bundleInfo);
     if (!status.IsOk()) {
         status.LogStatus();
+        // FEAT-20260729-001: preload seam — the feature cleans the dead app's
+        // records off the ability stack so it cannot block other apps from
+        // starting
+        if (PreloadManager::GetInstance().ShouldRestartOnQueryFail(bundleName)) {
+            bundleInfo.bundleName = const_cast<char *>(bundleName);
+            status = abilityWorker_.RestartApp(bundleInfo);
+            if (status.IsNoActiveAbility()) {
+                StartLauncher();
+            }
+        }
         return;
     }
     status = abilityWorker_.RestartApp(bundleInfo);

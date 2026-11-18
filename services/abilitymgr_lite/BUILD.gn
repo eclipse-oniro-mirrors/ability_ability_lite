@@ -64,7 +64,7 @@ lite_library("abilityms") {
     }
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
       "${ace_engine_lite_path}/frameworks:ace_lite",
       "${hilog_lite_path}/frameworks/featured:hilog_static",
     ]
@@ -109,6 +109,15 @@ lite_library("abilityms") {
       "src/client/bundlems_client.cpp",
       "src/client/wms_client.cpp",
       "src/page_ability_record.cpp",
+
+      # FEAT-20260729-001: preload manager seam (always compiled; runtime-inert
+      # while the feature is disabled — see src/preload/ability_preload_manager.cpp)
+      "src/preload/ability_preload_manager.cpp",
+      "src/preload/ability_preload_resume_task.cpp",
+
+      # FEAT-20260729-001: background record + resume tasks served through
+      # AbilityWorker::StartAbilityForPreload / ResumePreloadAbility (additive)
+      "src/preload/ability_preload_start_task.cpp",
       "src/task/ability_activate_task.cpp",
       "src/task/ability_attach_task.cpp",
       "src/task/ability_background_task.cpp",
@@ -129,7 +138,8 @@ lite_library("abilityms") {
     ]
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
+      "${ace_engine_lite_path}/frameworks/preload:ace_preload",
       "${appexecfwk_lite_path}/frameworks/bundle_lite:bundle",
       "${communication_path}/ipc/interfaces/innerkits/c/ipc:ipc_single",
       "${hilog_lite_path}/frameworks/featured:hilog_shared",
@@ -174,6 +184,7 @@ lite_library("abilityms") {
       "//third_party/cJSON",
       "include",
       "include/task",
+      "include/preload",
     ]
   }
 

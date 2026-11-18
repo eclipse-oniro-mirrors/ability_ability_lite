@@ -28,6 +28,10 @@ public:
     ~AbilityWorker();
 
     AbilityMsStatus StartAbility(const Want &want, const AbilityInfo &target, const BundleInfo &bundleInfo, pid_t uid);
+    // FEAT-20260729-001: start ability in BACKGROUND for preload (not top ability)
+    AbilityMsStatus StartAbilityForPreload(const Want &want, const AbilityInfo &target, const BundleInfo &bundleInfo);
+    // FEAT-20260729-001: resume a suspended preloaded ability (user clicked it)
+    AbilityMsStatus ResumePreloadAbility(const Want &want);
     AbilityMsStatus AttachBundle(const AbilityThreadClient &client);
     AbilityMsStatus TerminateAbility(uint64_t token);
     AbilityMsStatus AbilityTransaction(const TransactionState &state);

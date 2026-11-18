@@ -34,6 +34,10 @@ public:
     ~AbilityMgrHandler() = default;
     void Init();
     void ServiceMsgProcess(const Request& request);
+    // FEAT-20260729-001: preload feature identity for SAMGR_SendRequest. The
+    // accessor pair is additive and unused while the feature is off.
+    void SetFeatureIdentity(const Identity &id) { featureIdentity_ = id; }
+    const Identity *GetFeatureIdentity() const { return &featureIdentity_; }
 private:
     AbilityMgrHandler() = default;
     void OnServiceInited();
@@ -55,6 +59,9 @@ private:
     void StartAbilityCallback(const Want *want, int code);
     void DumpAbility(const AbilityDumpClient *client);
     void ConnectAbilityCallback(AbilityConnectTransParam *transParam, int code);
+
+    // FEAT-20260729-001: preload feature identity storage
+    Identity featureIdentity_ = {};
 
     AbilityWorker abilityWorker_;
     BundleMsClient bundleMsClient_;

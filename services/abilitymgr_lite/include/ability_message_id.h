@@ -58,6 +58,9 @@ enum AmsMsgType {
     AMS_TERMINATE_APP,
     AMS_RESTART_APP,
     AMS_DUMP_ABILITY,
+    // FEAT-20260729-001: preload idle check message (dispatched by the feature
+    // timer through the samgr message loop)
+    AMS_IDLE_CHECK,
 #endif
 };
 
