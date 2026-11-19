@@ -15,7 +15,7 @@
 
 #include "ability_preload_start_task.h"
 
-#include <string.h>
+#include <cstring>
 #include "ability_mgr_context.h"
 #include "ability_mission_record.h"
 #include "ability_mission_stack.h"

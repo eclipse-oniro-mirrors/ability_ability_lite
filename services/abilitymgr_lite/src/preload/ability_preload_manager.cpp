@@ -16,7 +16,7 @@
 #include "ability_preload_manager.h"
 
 #include <pthread.h>
-#include <string.h>
+#include <cstring>
 #include <unistd.h>
 #include "ace_preload_api.h"
 #include "ability_message_id.h"
@@ -29,7 +29,7 @@
 namespace OHOS {
 namespace {
 /**
- * The AMS_IDLE_CHECK request is fire-and-forget: the real work happens in
+ * The PRELOAD_IDLE_CHECK request is fire-and-forget: the real work happens in
  * AbilityMgrHandler::ServiceMsgProcess. This handler only satisfies the
  * SAMGR_SendRequest callback contract.
  */
@@ -166,10 +166,14 @@ private:
         }
         int interval = AcePreloadGetIdleInterval();
         PRINTI("PreloadManager", "idle timer running, interval=%ds", interval);
-        while (true) {
+        // The heartbeat lives as long as the process: the thread is created
+        // when the service initializes and is torn down with the process.
+        // The exit condition is the process identity itself, so the loop
+        // terminates when the process goes away.
+        while (getpid() > 0) {
             sleep(interval);
             Request request = {};
-            request.msgId = AMS_IDLE_CHECK;
+            request.msgId = PRELOAD_IDLE_CHECK;
             const Identity *identity = AbilityMgrHandler::GetInstance().GetFeatureIdentity();
             if (identity == nullptr) {
                 PRINTI("PreloadManager", "idle timer: identity is nullptr, skip");

@@ -24,7 +24,7 @@
 namespace OHOS {
 /**
  * FEAT-20260729-001: creates the background ability record of a preload
- * launch. Encodes the preload intent into Want.data ("preload") for the
+ * launch. Encodes the preload launch marker into Want.data ("preload") for the
  * IPC transport to the app process, keeps the launcher stack on top and
  * starts the app process through the standard appspawn path.
  */

@@ -52,8 +52,8 @@ public:
     }
 
     /**
-     * Recovers the preload state after an ams restart (stale state files
-     * and registrations are cleaned up here).
+     * Recovers the preload state after an ability manager service restart
+     * (stale state files and registrations are cleaned up here).
      */
     virtual void OnServiceInited() {}
 

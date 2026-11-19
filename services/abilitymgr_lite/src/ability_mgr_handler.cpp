@@ -112,7 +112,7 @@ void AbilityMgrHandler::ServiceMsgProcess(const Request &request)
             AdapterFree(bundleName);
             break;
         }
-        case AMS_IDLE_CHECK: {
+        case PRELOAD_IDLE_CHECK: {
             // FEAT-20260729-001: preload seam — idle check from the feature timer
             PreloadManager::GetInstance().OnIdleCheck();
             break;
@@ -129,7 +129,7 @@ void AbilityMgrHandler::OnServiceInited()
     PRINTD("AbilityMgrHandler", "start");
     StartKeepAliveApps();
     // FEAT-20260729-001: preload seam — hand the manager its collaborators and
-    // let it recover the preload state after an ams restart
+    // let it recover the preload state after an ability manager service restart
     PreloadManager::GetInstance().Init(&abilityWorker_, &bundleMsClient_);
     PreloadManager::GetInstance().OnServiceInited();
 }

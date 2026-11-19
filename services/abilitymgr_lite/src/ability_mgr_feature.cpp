@@ -108,7 +108,7 @@ void AbilityMgrFeature::OnFeatureInitialize(Feature *feature, Service *parent, I
     CHECK_NULLPTR_RETURN(feature, "AbilityMgrFeature", "initialize fail");
     (static_cast<AbilityMgrFeature *>(feature))->identity_ = identity;
     // FEAT-20260729-001: publish the feature identity so the preload idle
-    // timer can post AMS_IDLE_CHECK requests into this feature
+    // timer can post PRELOAD_IDLE_CHECK requests into this feature
     AbilityMgrHandler::GetInstance().SetFeatureIdentity(identity);
     AbilityMgrHandler::GetInstance().Init();
 }
