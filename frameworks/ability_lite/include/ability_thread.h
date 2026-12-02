@@ -17,6 +17,7 @@
 #define OHOS_ABILITY_THREAD_H
 
 #include <ability.h>
+#include <atomic>
 #include <map>
 #include <memory>
 
@@ -28,7 +29,7 @@ namespace OHOS {
 class AbilityThread : public Scheduler, public NoCopyable {
 public:
     ~AbilityThread() override;
-    static void ThreadMain(uint64_t token);
+    static int ThreadMain(uint64_t token);
 
 private:
     AbilityThread() = default;
@@ -45,8 +46,9 @@ private:
     void InitUITaskEnv();
 #endif
     void StartAbilityCallback(const Want &want);
+    void LoadNativeLibs(const std::string &libDir);
     static void HandleLifecycleTransaction(Ability &ability, const Want &want, int state);
-    void AttachBundle(uint64_t token);
+    bool AttachBundle(uint64_t token);
     void Run();
 
     AbilityEventHandler *eventHandler_ { nullptr };
@@ -55,7 +57,11 @@ private:
     SvcIdentity *identity_ { nullptr };
     std::list<void *> handle_ {};
     static bool isNativeApp_;
-    static bool isAppRunning_;
+    static std::atomic<bool> isAppRunning_;
+#ifdef ABILITY_WINDOW_SUPPORT
+    pthread_t uiThread_ {};
+    bool uiThreadStarted_ { false };
+#endif
     static bool isDisplayInited_;
     IpcObjectStub objectStub_;
 };

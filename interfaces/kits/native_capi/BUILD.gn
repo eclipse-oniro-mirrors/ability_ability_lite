@@ -1,0 +1,83 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/lite/config/component/lite_component.gni")
+import("//foundation/ability/ability_lite/ability_lite.gni")
+
+aafwk_lite_path = "//foundation/ability/ability_lite"
+
+config("ohability_capi_config") {
+  include_dirs = [
+    "//interface/sdk_c/AbilityKit/ability_lite",
+    "//interface/sdk_c_lite/Kernel/runtime_lite",
+    "$aafwk_lite_path/interfaces/kits/ability_lite",
+    "$aafwk_lite_path/interfaces/kits/ability_lite/slite",
+    "$aafwk_lite_path/interfaces/kits/want_lite",
+    "$aafwk_lite_path/frameworks/ability_lite/include",
+    "$aafwk_lite_path/frameworks/abilitymgr_lite/include",
+    "$aafwk_lite_path/frameworks/want_lite/include",
+    "${appexecfwk_lite_path}/interfaces/kits/bundle_lite",
+    "//foundation/communication/ipc/interfaces/innerkits/c/ipc/include",
+    "//foundation/systemabilitymgr/samgr_lite/interfaces/kits/registry",
+    "//foundation/systemabilitymgr/samgr_lite/interfaces/kits/samgr",
+    "//foundation/graphic/surface_lite/interfaces/kits",
+    "//foundation/graphic/surface_lite/interfaces/innerkits",
+    "//foundation/graphic/graphic_utils_lite/interfaces/kits",
+    "//foundation/graphic/graphic_utils_lite/interfaces/innerkits",
+    "//foundation/arkui/ui_lite/frameworks",
+    "//foundation/arkui/ui_lite/interfaces/kits",
+    "//foundation/communication/ipc/ipc/native/c/manager/include",
+    "//commonlibrary/utils_lite/include",
+    "//foundation/bundlemanager/bundle_framework_lite/utils/bundle_lite",
+  ]
+}
+
+lite_library("ohability_lite") {
+  target_type = "shared_library"
+  include_dirs = [ "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite" ]
+  sources = [
+    "oh_ability_capi.cpp",
+    "oh_want_capi.cpp",
+    "ui_ability_init.cpp",
+  ]
+  public_configs = [ ":ohability_capi_config" ]
+  deps = [
+    "$aafwk_lite_path/frameworks/ability_lite:aafwk_abilitykit_lite",
+    "$aafwk_lite_path/frameworks/want_lite:want",
+    "//foundation/graphic/graphic_utils_lite:utils_lite",
+    "//foundation/graphic/surface_lite",
+  ]
+  defines = [
+    "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER",
+    "ABILITY_WINDOW_SUPPORT",
+  ]
+  ldflags = [ "-lstdc++" ]
+}
+
+lite_library("slite_ability_lite") {
+  target_type = "static_library"
+  sources = [
+    "slite_ability_adapter.cpp",
+    "oh_want_capi.cpp",
+    "ui_ability_init.cpp",
+  ]
+  public_configs = [ ":ohability_capi_config" ]
+  deps = [
+    "$aafwk_lite_path/frameworks/want_lite:want",
+    "$aafwk_lite_path/services/abilitymgr_lite:abilityms",
+  ]
+  include_dirs = [
+    "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite/slite",
+    "//third_party/cmsis/CMSIS/RTOS2/Include",
+  ]
+}

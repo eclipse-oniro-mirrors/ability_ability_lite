@@ -20,6 +20,7 @@
 
 #include <list>
 #include <mutex>
+#include <memory>
 
 #include "nocopyable.h"
 #include "want.h"
@@ -28,7 +29,11 @@ namespace OHOS {
 typedef struct {
     const IAbilityConnection *conn;
     void *storeArg;
-    SvcIdentity *sid;
+    IAbilityConnection callbacks;
+    IpcIo endpoint;
+    uintptr_t endpointBuffer[16];
+    IpcObjectStub stub;
+    uintptr_t id;
 } StoreArgs;
 
 class AbilityServiceManager {
@@ -44,14 +49,14 @@ public:
 
 private:
     AbilityServiceManager() = default;
-    StoreArgs *AddStoreArgs(const IAbilityConnection &conn, void *storeArg);
-    StoreArgs *GetStoreArgs(const IAbilityConnection &conn) const;
-    StoreArgs *RemoveStoreArgs(const IAbilityConnection *conn, StoreArgs *storeArgs);
+    using Store = std::shared_ptr<StoreArgs>;
+    Store AddStoreArgs(const IAbilityConnection &conn, void *arg);
+    Store FindStore(const IAbilityConnection &conn);
+    Store FindById(uintptr_t id, bool remove);
     static int32_t ConnectAbilityCallBack(uint32_t code, IpcIo *data, IpcIo *reply, MessageOption option);
-    static void ClearStore(StoreArgs *storeArgs);
-    std::list<StoreArgs *> storeList_;
+    std::list<Store> storeList_;
     std::mutex mutex_;
-    IpcObjectStub objectStub_;
+    uintptr_t nextId_ = 0;
 
     DISALLOW_COPY_AND_MOVE(AbilityServiceManager);
 };

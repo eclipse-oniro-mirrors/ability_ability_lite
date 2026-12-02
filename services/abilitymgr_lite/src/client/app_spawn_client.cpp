@@ -72,7 +72,11 @@ AbilityMsStatus AppSpawnClient::CallingInnerSpawnProcess(char *spawnMessage, App
     IpcIo request;
     char data[MAX_IO_SIZE];
     IpcIoInit(&request, data, MAX_IO_SIZE, 0);
-    WriteString(&request, spawnMessage);
+    bool written = WriteString(&request, spawnMessage);
+    cJSON_free(spawnMessage);
+    if (!written) {
+        return AbilityMsStatus::ProcessStatus("spawn message exceeds IPC capacity");
+    }
     pid_t pid = -1;
     int result = spawnClient_->Invoke(spawnClient_, ID_CALL_CREATE_SERVICE, &request, &pid, Notify);
     int retry = 0;
@@ -85,11 +89,14 @@ AbilityMsStatus AppSpawnClient::CallingInnerSpawnProcess(char *spawnMessage, App
     if (result != EC_SUCCESS) {
         return AbilityMsStatus::ProcessStatus("spawn process fail");
     }
+    if (pid <= 0) {
+        return AbilityMsStatus::ProcessStatus("appspawn rejected process");
+    }
     appRecord.SetPid(pid);
     return AbilityMsStatus::Ok();
 }
 
-AbilityMsStatus AppSpawnClient::SpawnProcess(AppRecord &appRecord)
+AbilityMsStatus AppSpawnClient::SpawnProcess(AppRecord &appRecord, const AbilityInfo &entry)
 {
     char *innerBundleName = appRecord.GetBundleInfo().bundleName;
     if (innerBundleName == nullptr) {
@@ -101,6 +108,13 @@ AbilityMsStatus AppSpawnClient::SpawnProcess(AppRecord &appRecord)
         return AbilityMsStatus::ProcessStatus("SpawnProcess create fail");
     }
     cJSON_AddStringToObject(root, "bundleName", innerBundleName);
+    if (appRecord.GetBundleInfo().isNativeApp && entry.moduleName != nullptr && entry.name != nullptr) {
+        if (cJSON_AddStringToObject(root, "nativeModule", entry.moduleName) == nullptr ||
+            cJSON_AddStringToObject(root, "nativeAbility", entry.name) == nullptr) {
+            cJSON_Delete(root);
+            return AbilityMsStatus::ProcessStatus("serialize native entry failed");
+        }
+    }
     std::string identityId = std::to_string(appRecord.GetIdentityId());
     cJSON_AddStringToObject(root, "identityID", identityId.c_str());
     cJSON_AddNumberToObject(root, "uID", appRecord.GetBundleInfo().uid);

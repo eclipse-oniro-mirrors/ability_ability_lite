@@ -35,6 +35,7 @@ public:
 
     int SchedulerLifecycleDone(uint64_t token, int state) const;
 
+    int ScheduleConnection(const Want *want, uint64_t token, IpcIo &endpoint, int commandType) const;
     int ScheduleAms(const Want *want, uint64_t token, const SvcIdentity *sid, int commandType) const;
 
 private:

@@ -32,19 +32,14 @@ public:
 
     osMessageQueueId_t GetMessageQueueId() const override;
 
-    osThreadId_t GetAppTaskId() const override;
+    UINT32 GetAppTaskId() const override;
 
     static void Reset();
 
-    static void NativeAppTaskHandler(void *argument);
+    static void NativeAppTaskHandler(UINT32 uwArg);
 private:
-    static int32_t CreateAppTask(bool &needUnlockKernel);
-
-    static void ProcessMessage(AbilityThread *abilityThread, AbilityThread *&defaultAbilityThread,
-        SliteAbilityInnerMsg &innerMsg);
-
     static osMessageQueueId_t nativeQueueId_;
-    static osThreadId_t nativeTaskId_;
+    static UINT32 nativeTaskId_;
     static SliteAbility *nativeAbility_;
 };
 }

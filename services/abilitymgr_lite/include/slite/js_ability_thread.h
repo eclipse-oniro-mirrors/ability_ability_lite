@@ -34,17 +34,12 @@ public:
 
     osMessageQueueId_t GetMessageQueueId() const override;
 
-    osThreadId_t GetAppTaskId() const override;
+    UINT32 GetAppTaskId() const override;
 
-    static void AppTaskHandler(void *argument);
+    static void AppTaskHandler(UINT32 uwArg);
 private:
-    int32_t CreateAppTask(bool &needUnlockKernel);
-
-    static bool ProcessMessage(AbilityThread *abilityThread, AbilityThread *&defaultAbilityThread,
-        SliteAbilityInnerMsg &innerMsg);
-
     osMessageQueueId_t messageQueueId_ = nullptr;
-    osThreadId_t appTaskId_ = nullptr;
+    UINT32 appTaskId_ = 0;
 };
 } // namespace AbilitySlite
 } // namespace OHOS

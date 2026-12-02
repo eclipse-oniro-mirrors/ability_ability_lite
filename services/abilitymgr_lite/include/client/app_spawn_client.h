@@ -25,7 +25,7 @@ class AppSpawnClient {
 public:
     AppSpawnClient() = default;
     ~AppSpawnClient() = default;
-    AbilityMsStatus SpawnProcess(AppRecord &appRecord);
+    AbilityMsStatus SpawnProcess(AppRecord &appRecord, const AbilityInfo &entry);
     AbilityMsStatus CallingInnerSpawnProcess(char *spawnMessage, AppRecord &appRecord);
 private:
     AbilityMsStatus Initialize();

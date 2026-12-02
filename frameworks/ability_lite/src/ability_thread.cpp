@@ -19,7 +19,11 @@
 #include <ability_kit_command.h>
 #include <ability_service_interface.h>
 #include <ability_state.h>
+#include <cerrno>
+#include <cstdlib>
 #include <climits>
+#include <unistd.h>
+#include "ability_main.h"
 #include <cstring>
 #ifdef ABILITY_WINDOW_SUPPORT
 #include <common/graphic_startup.h>
@@ -29,6 +33,7 @@
 #include <sys/prctl.h>
 #endif
 #include <dlfcn.h>
+#include <dirent.h>
 #include <kvstore_env.h>
 
 #include "ability_env.h"
@@ -47,6 +52,45 @@ namespace {
 constexpr static char PATH_SEPARATOR[] = "/";
 constexpr static char LIB_PREFIX[] = "/lib";
 constexpr static char LIB_SUFFIX[] = ".so";
+#if defined(__arm__)
+constexpr static char NATIVE_LIB_ABI[] = "armeabi-v7a";
+#elif defined(__aarch64__)
+constexpr static char NATIVE_LIB_ABI[] = "arm64-v8a";
+#elif defined(__riscv) && (__riscv_xlen == 32)
+constexpr static char NATIVE_LIB_ABI[] = "riscv32";
+#elif defined(__riscv) && (__riscv_xlen == 64)
+constexpr static char NATIVE_LIB_ABI[] = "riscv64";
+#else
+constexpr static char NATIVE_LIB_ABI[] = "";
+#endif
+#if defined(__arm__)
+constexpr char EXEC_ABI[] = "arm-linux-ohos";
+#elif defined(__aarch64__)
+constexpr char EXEC_ABI[] = "aarch64-linux-ohos";
+#elif defined(__riscv) && (__riscv_xlen == 32)
+constexpr char EXEC_ABI[] = "riscv32-linux-ohos";
+#elif defined(__riscv) && (__riscv_xlen == 64)
+constexpr char EXEC_ABI[] = "riscv64-linux-ohos";
+#else
+constexpr char EXEC_ABI[] = "";
+#endif
+
+bool IsPathComponent(const std::string &value)
+{
+    return !value.empty() && value != "." && value != ".." && value.find('/') == std::string::npos;
+}
+
+std::string GetNativeBinPath(const std::string &bundle, const std::string &module)
+{
+    return "/storage/app/run/" + bundle + "/" + module + "/libs/" + EXEC_ABI + "/" + module + ".bin";
+}
+
+bool IsExecModule(const std::string &module)
+{
+    const char *launched = getenv("OHOS_NATIVE_MODULE");
+    return launched != nullptr && module == launched;
+}
+constexpr static char NATIVE_LIB_DIR[] = "libs";
 constexpr static char ACE_ABILITY_NAME[] = "AceAbility";
 #ifdef ABILITY_WINDOW_SUPPORT
 #ifdef OPENHARMONY_FONT_PATH
@@ -59,12 +103,44 @@ constexpr static char UI_TASK_THREAD_NAME[] = "UITaskPost";
 static uint32_t g_fontPsramBaseAddr[MIN_FONT_PSRAM_LENGTH / 4];
 #endif
 }
-bool AbilityThread::isAppRunning_ = true;
+extern "C" int TryExecNativeAbility(const char *bundle, const char *module, const char *ability, const char *token)
+{
+    if (bundle == nullptr || module == nullptr || ability == nullptr || token == nullptr ||
+        !IsPathComponent(bundle) || !IsPathComponent(module)) {
+        return -1;
+    }
+    std::string path = GetNativeBinPath(bundle, module);
+    char canonical[PATH_MAX];
+    if (realpath(path.c_str(), canonical) == nullptr) {
+        return errno == ENOENT ? 0 : -1;
+    }
+    if (path != canonical || setenv("OHOS_NATIVE_TOKEN", token, 1) != 0 || setenv("OHOS_NATIVE_MODULE", module, 1) != 0 ||
+        setenv("OHOS_NATIVE_BUNDLE_NAME", bundle, 1) != 0 || setenv("OHOS_NATIVE_ABILITY_NAME", ability, 1) != 0) {
+        return -1;
+    }
+    const char *prior = getenv("LD_LIBRARY_PATH");
+    std::string libPath = path.substr(0, path.rfind('/'));
+    if (prior != nullptr && *prior != 0) {
+        libPath = std::string(prior) + ":" + libPath;
+    }
+    if (setenv("LD_LIBRARY_PATH", libPath.c_str(), 1) != 0) {
+        return -1;
+    }
+    execl(canonical, bundle, static_cast<char *>(nullptr));
+    return -1;
+}
+std::atomic<bool> AbilityThread::isAppRunning_ { true };
 bool AbilityThread::isNativeApp_ = true;
 bool AbilityThread::isDisplayInited_ = false;
 
 AbilityThread::~AbilityThread()
 {
+#ifdef ABILITY_WINDOW_SUPPORT
+    if (uiThreadStarted_) {
+        isAppRunning_ = false;
+        pthread_join(uiThread_, nullptr);
+    }
+#endif
     AdapterFree(identity_);
     delete abilityScheduler_;
     abilityScheduler_ = nullptr;
@@ -72,15 +148,18 @@ AbilityThread::~AbilityThread()
     eventHandler_ = nullptr;
 }
 
-void AbilityThread::ThreadMain(uint64_t token)
+int AbilityThread::ThreadMain(uint64_t token)
 {
     HILOG_INFO(HILOG_MODULE_APP, "AbilityThread::ThreadMain enter");
 
     AbilityThread abilityThread;
-    abilityThread.AttachBundle(token);
+    if (!abilityThread.AttachBundle(token)) {
+        return -1;
+    }
 
     HILOG_INFO(HILOG_MODULE_APP, "AbilityThread::ThreadMain start loop");
     abilityThread.Run();
+    return 0;
 }
 
 #ifdef ABILITY_WINDOW_SUPPORT
@@ -94,10 +173,6 @@ void *AbilityThread::UITaskPost(void *arg)
         return nullptr;
     }
 
-    int ret = pthread_detach(pthread_self());
-    if (ret != 0) {
-        HILOG_WARN(HILOG_MODULE_APP, "UITaskPost detach failed: %{public}d", ret);
-    }
 
     HILOG_INFO(HILOG_MODULE_APP, "start UITaskPost loop");
     while (isAppRunning_) {
@@ -123,12 +198,12 @@ void AbilityThread::InitUITaskEnv()
     ScreenDeviceProxy::GetInstance()->SetDevice(screenDevice);
 
     HILOG_INFO(HILOG_MODULE_APP, "Create UITaskPost thread");
-    pthread_t tid;
-    int ret = pthread_create(&tid, nullptr, AbilityThread::UITaskPost, eventHandler_);
+    int ret = pthread_create(&uiThread_, nullptr, AbilityThread::UITaskPost, eventHandler_);
     if (ret != 0) {
         HILOG_ERROR(HILOG_MODULE_APP, "create UI post thread error, %{public}d", ret);
         exit(-1);
     }
+    uiThreadStarted_ = true;
     isDisplayInited_ = true;
 }
 #endif
@@ -154,6 +229,54 @@ void AbilityThread::StartAbilityCallback(const Want &want)
     }
 }
 
+void AbilityThread::LoadNativeLibs(const std::string &libDir)
+{
+    if (libDir.empty() || libDir.size() > PATH_MAX) {
+        return;
+    }
+    char realDirPath[PATH_MAX] = { 0 };
+    if (realpath(libDir.c_str(), realDirPath) == nullptr) {
+        return;
+    }
+    DIR *dir = opendir(realDirPath);
+    if (dir == nullptr) {
+        HILOG_ERROR(HILOG_MODULE_APP, "Fail to opendir %{public}s", realDirPath);
+        return;
+    }
+    struct dirent *entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        std::string fileName(entry->d_name);
+        if (fileName == "." || fileName == "..") {
+            continue;
+        }
+        if (fileName.size() <= sizeof(LIB_SUFFIX) - 1) {
+            continue;
+        }
+        if (fileName.compare(fileName.size() - (sizeof(LIB_SUFFIX) - 1),
+                             sizeof(LIB_SUFFIX) - 1, LIB_SUFFIX) != 0) {
+            continue;
+        }
+        std::string libPath = std::string(realDirPath) + PATH_SEPARATOR + fileName;
+        if (libPath.size() > PATH_MAX) {
+            continue;
+        }
+        char realPath[PATH_MAX] = { 0 };
+        if (realpath(libPath.c_str(), realPath) == nullptr) {
+            HILOG_ERROR(HILOG_MODULE_APP, "Fail to get realpath of %{public}s", libPath.c_str());
+            continue;
+        }
+        void *handle = dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            HILOG_ERROR(HILOG_MODULE_APP, "Fail to dlopen %{public}s, [%{public}s]", libPath.c_str(), dlerror());
+            closedir(dir);
+            exit(-1);
+        }
+        handle_.emplace_front(handle);
+        HILOG_INFO(HILOG_MODULE_APP, "Loaded native lib: %{public}s", libPath.c_str());
+    }
+    closedir(dir);
+}
+
 void AbilityThread::PerformAppInit(const AppInfo &appInfo)
 {
     HILOG_INFO(HILOG_MODULE_APP, "Start app init");
@@ -170,11 +293,20 @@ void AbilityThread::PerformAppInit(const AppInfo &appInfo)
 
     for (const auto &module : appInfo.moduleNames) {
         if (appInfo.isNativeApp) {
+            std::string libDir = appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR +
+                                 NATIVE_LIB_DIR + PATH_SEPARATOR + NATIVE_LIB_ABI;
+            if (std::getenv("OHOS_NATIVE_TOKEN") != nullptr && std::getenv("OHOS_NATIVE_BUNDLE_NAME") != nullptr &&
+                appInfo.bundleName == std::getenv("OHOS_NATIVE_BUNDLE_NAME") &&
+                IsExecModule(module)) {
+                continue;
+            }
+
+            LoadNativeLibs(libDir);
             std::string modulePath = appInfo.srcPath + PATH_SEPARATOR + module + LIB_PREFIX + module + LIB_SUFFIX;
             if (modulePath.size() > PATH_MAX) {
                 continue;
             }
-            char realPath[PATH_MAX + 1] = { 0 };
+            char realPath[PATH_MAX] = { 0 };
             if (realpath(modulePath.c_str(), realPath) == nullptr) {
                 HILOG_ERROR(HILOG_MODULE_APP, "Fail to get realpath of %{public}s", modulePath.c_str());
                 continue;
@@ -198,7 +330,7 @@ void AbilityThread::PerformAppExit()
     if (eventHandler_ == nullptr) {
         return;
     }
-    
+
     eventHandler_->PostTask([] {
         AbilityThread::isAppRunning_ = false;
     });
@@ -246,14 +378,18 @@ void AbilityThread::PerformTransactAbilityState(const Want &want, int state, uin
     }
 
     HILOG_INFO(HILOG_MODULE_APP, "perform transact ability state done [%{public}d]", ability->GetState());
-    AbilityMsClient::GetInstance().SchedulerLifecycleDone(token, ability->GetState());
-    if (ability->GetState() == STATE_ACTIVE) {
+    const int doneState = ability->GetState();
+    AbilityMsClient::GetInstance().SchedulerLifecycleDone(token, doneState);
+    if (doneState == STATE_ACTIVE) {
         StartAbilityCallback(want);
     }
 
-    if (ability->GetState() == STATE_INITIAL) {
+    if (doneState == STATE_INITIAL) {
         abilities_.erase(token);
         delete ability;
+        if (abilities_.empty() && std::getenv("OHOS_NATIVE_TOKEN") != nullptr) {
+            PerformAppExit();
+        }
     }
 }
 
@@ -353,19 +489,19 @@ void AbilityThread::HandleLifecycleTransaction(Ability &ability, const Want &wan
     }
 }
 
-void AbilityThread::AttachBundle(uint64_t token)
+bool AbilityThread::AttachBundle(uint64_t token)
 {
     eventHandler_ = new AbilityEventHandler();
     abilityScheduler_ = new AbilityScheduler(*eventHandler_, *this);
     if (!AbilityMsClient::GetInstance().Initialize()) {
         HILOG_ERROR(HILOG_MODULE_APP, "ams feature is null");
-        return;
+        return false;
     }
 
     identity_ = static_cast<SvcIdentity *>(AdapterMalloc(sizeof(SvcIdentity)));
     if (identity_ == nullptr) {
         HILOG_ERROR(HILOG_MODULE_APP, "ams identity is null");
-        return;
+        return false;
     }
 
     objectStub_.func = AbilityScheduler::AmsCallback;
@@ -374,7 +510,7 @@ void AbilityThread::AttachBundle(uint64_t token)
     identity_->handle = IPC_INVALID_HANDLE;
     identity_->token = SERVICE_TYPE_ANONYMOUS;
     identity_->cookie = reinterpret_cast<uintptr_t>(&objectStub_);
-    AbilityMsClient::GetInstance().ScheduleAms(nullptr, token, identity_, ATTACH_BUNDLE);
+    return AbilityMsClient::GetInstance().ScheduleAms(nullptr, token, identity_, ATTACH_BUNDLE) == EC_SUCCESS;
 }
 
 void AbilityThread::Run()

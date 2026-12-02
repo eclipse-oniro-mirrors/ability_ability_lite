@@ -89,7 +89,7 @@ public:
     int32_t AddAbilityRecordObserver(AbilityRecordObserver *observer);
     int32_t RemoveAbilityRecordObserver(AbilityRecordObserver *observer);
 
-    osThreadId_t curTask_ = nullptr;
+    uint32_t curTask_ = 0;
 
 private:
     static uint16_t GenerateToken();

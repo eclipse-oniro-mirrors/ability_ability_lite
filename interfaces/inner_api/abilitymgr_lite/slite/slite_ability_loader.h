@@ -26,7 +26,7 @@ enum class SliteAbilityType {
     NATIVE_ABILITY,
 };
 
-using SliteAbilityCreatorFunc = SliteAbility*(*)(const char* bundleName);
+using SliteAbilityCreatorFunc = SliteAbility*(*)(const char* bundleName, void* userData);
 
 class SliteAbilityLoader final {
 public:
@@ -42,13 +42,23 @@ public:
 
     void SetAbilityCreatorFunc(SliteAbilityType type, SliteAbilityCreatorFunc creator);
 
-    SliteAbility *CreateAbility(SliteAbilityType type, const char *bundleName);
+    void SetUserData(void *userData);
+
+    void ClearUserDataIf(void *owner)
+    {
+        if (userData_ == owner) {
+            userData_ = nullptr;
+        }
+    }
+
+    SliteAbility *CreateAbility(SliteAbilityType type, const char *bundleName, void* userData = nullptr);
 
     void UnsetAbilityCreatorFunc(SliteAbilityType type);
 
 private:
     SliteAbilityCreatorFunc jsAbilityCreatorFunc_ = nullptr;
     SliteAbilityCreatorFunc nativeAbilityCreatorFunc_ = nullptr;
+    void *userData_ = nullptr;
 };
 } // namespace AbilitySlite
 } // namespace OHOS

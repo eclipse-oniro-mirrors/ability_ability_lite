@@ -265,8 +265,9 @@ void AbilityMgrServiceSlite::InitAbilityThreadLoad()
         CreateNativeAbilityThread);
 }
 
-static SliteAbility *CreateJsAbility(const char *bundleName)
+static SliteAbility *CreateJsAbility(const char *bundleName, void *userData)
 {
+    (void)userData;
     SliteAbility *jsAbility = new ACELite::SliteAceAbility(bundleName);
     return jsAbility;
 }

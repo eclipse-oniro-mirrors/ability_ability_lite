@@ -23,7 +23,7 @@
 #include "util/abilityms_log.h"
 
 namespace OHOS {
-AppRecord *AppManager::StartAppProcess(const BundleInfo &bundleInfo)
+AppRecord *AppManager::StartAppProcess(const BundleInfo &bundleInfo, const AbilityInfo &entry)
 {
     CHECK_NULLPTR_RETURN_PTR(bundleInfo.bundleName, "AppManager", "invalid argument");
     AppRecord *appRecord = GetAppRecordByBundleName(bundleInfo.bundleName);
@@ -33,7 +33,7 @@ AppRecord *AppManager::StartAppProcess(const BundleInfo &bundleInfo)
     }
     uint64_t token = TokenGenerate::GenerateToken();
     appRecord = new AppRecord(bundleInfo, token);
-    AbilityMsStatus status = spawnClient_.SpawnProcess(*appRecord);
+    AbilityMsStatus status = spawnClient_.SpawnProcess(*appRecord, entry);
     if (!status.IsOk()) {
         status.LogStatus();
         delete appRecord;
