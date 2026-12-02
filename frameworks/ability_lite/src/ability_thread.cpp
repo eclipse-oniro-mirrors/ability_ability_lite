@@ -53,36 +53,34 @@ constexpr static char PATH_SEPARATOR[] = "/";
 constexpr static char LIB_PREFIX[] = "/lib";
 constexpr static char LIB_SUFFIX[] = ".so";
 #if defined(__arm__)
-constexpr static char NATIVE_LIB_ABI[] = "armeabi-v7a";
+constexpr static char NATIVE_LIB_ABI[] = "arm-linux-ohos";
+constexpr static char NATIVE_LIB_ABI_LEGACY[] = "armeabi-v7a";
 #elif defined(__aarch64__)
-constexpr static char NATIVE_LIB_ABI[] = "arm64-v8a";
+constexpr static char NATIVE_LIB_ABI[] = "aarch64-linux-ohos";
+constexpr static char NATIVE_LIB_ABI_LEGACY[] = "arm64-v8a";
 #elif defined(__riscv) && (__riscv_xlen == 32)
-constexpr static char NATIVE_LIB_ABI[] = "riscv32";
+constexpr static char NATIVE_LIB_ABI[] = "riscv32-linux-ohos";
+constexpr static char NATIVE_LIB_ABI_LEGACY[] = "riscv32";
 #elif defined(__riscv) && (__riscv_xlen == 64)
-constexpr static char NATIVE_LIB_ABI[] = "riscv64";
+constexpr static char NATIVE_LIB_ABI[] = "riscv64-linux-ohos";
+constexpr static char NATIVE_LIB_ABI_LEGACY[] = "riscv64";
 #else
 constexpr static char NATIVE_LIB_ABI[] = "";
+constexpr static char NATIVE_LIB_ABI_LEGACY[] = "";
 #endif
-#if defined(__arm__)
-constexpr char EXEC_ABI[] = "arm-linux-ohos";
-#elif defined(__aarch64__)
-constexpr char EXEC_ABI[] = "aarch64-linux-ohos";
-#elif defined(__riscv) && (__riscv_xlen == 32)
-constexpr char EXEC_ABI[] = "riscv32-linux-ohos";
-#elif defined(__riscv) && (__riscv_xlen == 64)
-constexpr char EXEC_ABI[] = "riscv64-linux-ohos";
-#else
-constexpr char EXEC_ABI[] = "";
-#endif
+constexpr static char NATIVE_BIN_SUFFIX[] = ".bin";
+constexpr static char APP_NS_DEFAULT_NAME[] = "default";
+constexpr static char APP_NS_INHERIT_ALL_LIBS[] = "allow_all_shared_libs";
 
 bool IsPathComponent(const std::string &value)
 {
     return !value.empty() && value != "." && value != ".." && value.find('/') == std::string::npos;
 }
 
-std::string GetNativeBinPath(const std::string &bundle, const std::string &module)
+std::string GetExecBinPath(const std::string &bundle, const std::string &module)
 {
-    return "/storage/app/run/" + bundle + "/" + module + "/libs/" + EXEC_ABI + "/" + module + ".bin";
+    return "/storage/app/run/" + bundle + "/" + module + "/libs/" + NATIVE_LIB_ABI + "/" + module +
+           NATIVE_BIN_SUFFIX;
 }
 
 bool IsExecModule(const std::string &module)
@@ -109,7 +107,7 @@ extern "C" int TryExecNativeAbility(const char *bundle, const char *module, cons
         !IsPathComponent(bundle) || !IsPathComponent(module)) {
         return -1;
     }
-    std::string path = GetNativeBinPath(bundle, module);
+    std::string path = GetExecBinPath(bundle, module);
     char canonical[PATH_MAX];
     if (realpath(path.c_str(), canonical) == nullptr) {
         return errno == ENOENT ? 0 : -1;
@@ -229,7 +227,7 @@ void AbilityThread::StartAbilityCallback(const Want &want)
     }
 }
 
-void AbilityThread::LoadNativeLibs(const std::string &libDir)
+void AbilityThread::LoadNativeLibs(const std::string &libDir, bool useNamespace)
 {
     if (libDir.empty() || libDir.size() > PATH_MAX) {
         return;
@@ -265,7 +263,8 @@ void AbilityThread::LoadNativeLibs(const std::string &libDir)
             HILOG_ERROR(HILOG_MODULE_APP, "Fail to get realpath of %{public}s", libPath.c_str());
             continue;
         }
-        void *handle = dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
+        void *handle = useNamespace ? dlopen_ns(&appNs_, static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL)
+                                    : dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
         if (handle == nullptr) {
             HILOG_ERROR(HILOG_MODULE_APP, "Fail to dlopen %{public}s, [%{public}s]", libPath.c_str(), dlerror());
             closedir(dir);
@@ -275,6 +274,173 @@ void AbilityThread::LoadNativeLibs(const std::string &libDir)
         HILOG_INFO(HILOG_MODULE_APP, "Loaded native lib: %{public}s", libPath.c_str());
     }
     closedir(dir);
+}
+
+std::string AbilityThread::BuildNamespaceLibPaths(const AppInfo &appInfo)
+{
+    // lib paths of all modules: {srcPath}/{module}/libs/{abi}, joined with ':';
+    // legacy abi dir appended so DT_NEEDED still resolves for legacy hap deps (one-version fallback)
+    std::string libPaths;
+    for (const auto &module : appInfo.moduleNames) {
+        if (!libPaths.empty()) {
+            libPaths.append(":");
+        }
+        libPaths.append(appInfo.srcPath)
+            .append(PATH_SEPARATOR)
+            .append(module)
+            .append(PATH_SEPARATOR)
+            .append(NATIVE_LIB_DIR)
+            .append(PATH_SEPARATOR)
+            .append(NATIVE_LIB_ABI);
+        if (NATIVE_LIB_ABI_LEGACY[0] != '\0') {
+            libPaths.append(":")
+                .append(appInfo.srcPath)
+                .append(PATH_SEPARATOR)
+                .append(module)
+                .append(PATH_SEPARATOR)
+                .append(NATIVE_LIB_DIR)
+                .append(PATH_SEPARATOR)
+                .append(NATIVE_LIB_ABI_LEGACY);
+        }
+    }
+    return libPaths;
+}
+
+bool AbilityThread::CreateAppNamespace(const AppInfo &appInfo)
+{
+    if (appNsCreated_) {
+        return true;
+    }
+    if (appInfo.bundleName.empty() || appInfo.srcPath.empty()) {
+        HILOG_ERROR(HILOG_MODULE_APP, "appInfo is null, fail to create app namespace");
+        return false;
+    }
+    std::string nsName = "ability_" + appInfo.bundleName;
+    if (nsName.size() > NS_NAME_MAX) {
+        nsName.resize(NS_NAME_MAX);
+    }
+    std::string libPaths = BuildNamespaceLibPaths(appInfo);
+    dlns_init(&appNs_, nsName.c_str());
+    // LOCAL_NS_PREFERED: app's so is preferred when it has the same name as a system library
+    if (dlns_create2(&appNs_, libPaths.c_str(), LOCAL_NS_PREFERED) != 0) {
+        HILOG_ERROR(HILOG_MODULE_APP, "dlns_create2 failed, fallback to default namespace");
+        return false;
+    }
+    // separated namespace: explicit path access is checked against permitted paths
+    (void) dlns_set_namespace_separated(nsName.c_str(), true);
+    // allow access to the app install directory (covers all module sub-directories)
+    (void) dlns_set_namespace_permitted_paths(nsName.c_str(), appInfo.srcPath.c_str());
+    // inherit default namespace: system libs (libability/libc etc.) and their
+    // already-loaded instances become visible for DT_NEEDED resolution
+    Dl_namespace defaultNs;
+    dlns_init(&defaultNs, APP_NS_DEFAULT_NAME);
+    if (dlns_inherit(&appNs_, &defaultNs, APP_NS_INHERIT_ALL_LIBS) != 0) {
+        HILOG_ERROR(HILOG_MODULE_APP, "dlns_inherit failed, fallback to default namespace");
+        return false;
+    }
+    appNsCreated_ = true;
+    HILOG_INFO(HILOG_MODULE_APP, "App namespace %{public}s created, lib paths: %{public}s",
+        nsName.c_str(), libPaths.c_str());
+    return true;
+}
+
+std::string AbilityThread::GetNativeBinPath(const std::string &bundleName, const std::string &moduleName,
+    const std::string &abi)
+{
+    // {bundleName}/{moduleName}/libs/{abi}/{moduleName}.bin
+    std::string binPath = bundleName;
+    binPath.append(PATH_SEPARATOR)
+        .append(moduleName)
+        .append(PATH_SEPARATOR)
+        .append(NATIVE_LIB_DIR)
+        .append(PATH_SEPARATOR)
+        .append(abi)
+        .append(PATH_SEPARATOR)
+        .append(moduleName)
+        .append(NATIVE_BIN_SUFFIX);
+    return binPath;
+}
+
+void AbilityThread::LoadModuleDepLibs(const AppInfo &appInfo, const std::string &module, bool useNs)
+{
+    // load libs/<abi>/*.so first, RTLD_GLOBAL makes symbols visible for later so;
+    // probe which abi dir the hap uses and load only that one: triple dir preferred,
+    // legacy dir kept for one-version fallback of shipped haps
+    std::string libDir = appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR + NATIVE_LIB_DIR +
+                         PATH_SEPARATOR + NATIVE_LIB_ABI;
+    std::string legacyDir = appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR + NATIVE_LIB_DIR +
+                            PATH_SEPARATOR + NATIVE_LIB_ABI_LEGACY;
+    if (libDir.size() > PATH_MAX) {
+        libDir = legacyDir;
+    }
+    if (libDir.size() > PATH_MAX) {
+        return;
+    }
+    char realPath[PATH_MAX] = { 0 };
+    if (realpath(libDir.c_str(), realPath) == nullptr) {
+        libDir = legacyDir;
+    }
+    LoadNativeLibs(libDir, useNs);
+}
+
+void *AbilityThread::LoadLegacyEntrySo(const AppInfo &appInfo, const std::string &module, bool useNs)
+{
+    // fallback family: new abi .so -> legacy abi .so -> module root lib{module}.so,
+    // kept for one version to run shipped .so haps without re-install
+    char realPath[PATH_MAX] = { 0 };
+    std::string soCandidates[] = {
+        appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR + NATIVE_LIB_DIR +
+            PATH_SEPARATOR + NATIVE_LIB_ABI + PATH_SEPARATOR + module + LIB_SUFFIX,
+        appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR + NATIVE_LIB_DIR +
+            PATH_SEPARATOR + NATIVE_LIB_ABI_LEGACY + PATH_SEPARATOR + module + LIB_SUFFIX,
+        appInfo.srcPath + PATH_SEPARATOR + module + LIB_PREFIX + module + LIB_SUFFIX,
+    };
+    for (const auto &soPath : soCandidates) {
+        if (soPath.size() > PATH_MAX) {
+            continue;
+        }
+        if (realpath(soPath.c_str(), realPath) == nullptr) {
+            continue;
+        }
+        void *handle = useNs ? dlopen_ns(&appNs_, static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL)
+                             : dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            HILOG_ERROR(HILOG_MODULE_APP, "Fail to dlopen %{public}s, [%{public}s]",
+                soPath.c_str(), dlerror());
+            continue;
+        }
+        HILOG_INFO(HILOG_MODULE_APP, "fallback to legacy .so path: %{public}s", soPath.c_str());
+        return handle;
+    }
+    return nullptr;
+}
+
+void *AbilityThread::LoadModuleEntry(const AppInfo &appInfo, const std::string &module,
+    const std::string &binPath, bool useNs)
+{
+    // entry .bin (PIE, dlopen-compatible) preferred; .bin presence decides the channel:
+    // dlopen failure of an existing .bin is not rescued by the legacy .so fallback family
+    char realPath[PATH_MAX] = { 0 };
+    void *handle = nullptr;
+    bool binFound = false;
+    if (binPath.size() > PATH_MAX) {
+        return LoadLegacyEntrySo(appInfo, module, useNs);
+    }
+    if (realpath(binPath.c_str(), realPath) != nullptr) {
+        binFound = true;
+        handle = useNs ? dlopen_ns(&appNs_, static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL)
+                       : dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            HILOG_ERROR(HILOG_MODULE_APP, "Fail to dlopen %{public}s, [%{public}s]",
+                binPath.c_str(), dlerror());
+        } else {
+            HILOG_INFO(HILOG_MODULE_APP, "Loaded native bin: %{public}s", binPath.c_str());
+        }
+    }
+    if (!binFound && handle == nullptr) {
+        handle = LoadLegacyEntrySo(appInfo, module, useNs);
+    }
+    return handle;
 }
 
 void AbilityThread::PerformAppInit(const AppInfo &appInfo)
@@ -290,34 +456,33 @@ void AbilityThread::PerformAppInit(const AppInfo &appInfo)
     }
     AbilityEnvImpl::GetInstance().SetAppInfo(appInfo);
     AbilityThread::isNativeApp_ = appInfo.isNativeApp;
+    // create app namespace for native app: DT_NEEDED resolves via namespace lib paths,
+    // so app modules need no rpath; fall back to plain dlopen on failure
+    bool useNs = false;
+    if (appInfo.isNativeApp) {
+        useNs = CreateAppNamespace(appInfo);
+    }
 
     for (const auto &module : appInfo.moduleNames) {
-        if (appInfo.isNativeApp) {
-            std::string libDir = appInfo.srcPath + PATH_SEPARATOR + module + PATH_SEPARATOR +
-                                 NATIVE_LIB_DIR + PATH_SEPARATOR + NATIVE_LIB_ABI;
-            if (std::getenv("OHOS_NATIVE_TOKEN") != nullptr && std::getenv("OHOS_NATIVE_BUNDLE_NAME") != nullptr &&
-                appInfo.bundleName == std::getenv("OHOS_NATIVE_BUNDLE_NAME") &&
-                IsExecModule(module)) {
-                continue;
-            }
-
-            LoadNativeLibs(libDir);
-            std::string modulePath = appInfo.srcPath + PATH_SEPARATOR + module + LIB_PREFIX + module + LIB_SUFFIX;
-            if (modulePath.size() > PATH_MAX) {
-                continue;
-            }
-            char realPath[PATH_MAX] = { 0 };
-            if (realpath(modulePath.c_str(), realPath) == nullptr) {
-                HILOG_ERROR(HILOG_MODULE_APP, "Fail to get realpath of %{public}s", modulePath.c_str());
-                continue;
-            }
-            void *handle = dlopen(static_cast<char *>(realPath), RTLD_NOW | RTLD_GLOBAL);
-            if (handle == nullptr) {
-                HILOG_ERROR(HILOG_MODULE_APP, "Fail to dlopen %{public}s, [%{public}s]", modulePath.c_str(), dlerror());
-                exit(-1);
-            }
-            handle_.emplace_front(handle);
+        if (!appInfo.isNativeApp) {
+            continue;
         }
+        if (std::getenv("OHOS_NATIVE_TOKEN") != nullptr && std::getenv("OHOS_NATIVE_BUNDLE_NAME") != nullptr &&
+            appInfo.bundleName == std::getenv("OHOS_NATIVE_BUNDLE_NAME") &&
+            IsExecModule(module)) {
+            continue;
+        }
+
+        LoadModuleDepLibs(appInfo, module, useNs);
+        std::string binPath = GetNativeBinPath(appInfo.srcPath, module, NATIVE_LIB_ABI);
+        void *handle = LoadModuleEntry(appInfo, module, binPath, useNs);
+        // neither native bin nor legacy so: report OH_ABILITY_ERR_NOT_FOUND(16000050) and exit
+        if (handle == nullptr) {
+            HILOG_ERROR(HILOG_MODULE_APP, "Fail to load native entry %{public}s, err code: 16000050",
+                binPath.c_str());
+            exit(-1);
+        }
+        handle_.emplace_front(handle);
     }
 
     int ret = UtilsSetEnv(GetDataPath());
