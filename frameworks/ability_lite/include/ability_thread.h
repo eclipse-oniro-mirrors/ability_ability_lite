@@ -18,6 +18,7 @@
 
 #include <ability.h>
 #include <atomic>
+#include <dlfcn.h>
 #include <map>
 #include <memory>
 
@@ -46,7 +47,26 @@ private:
     void InitUITaskEnv();
 #endif
     void StartAbilityCallback(const Want &want);
-    void LoadNativeLibs(const std::string &libDir);
+    void LoadNativeLibs(const std::string &libDir, bool useNamespace);
+    bool CreateAppNamespace(const AppInfo &appInfo);
+    // Assemble DT_NEEDED search paths of the app namespace (new + legacy abi dirs, ':'-joined)
+    static std::string BuildNamespaceLibPaths(const AppInfo &appInfo);
+    /**
+     * @brief Assemble the native entry ".bin" path, the single source of entry path assembling.
+     *
+     * bundleName actually receives the install root ({srcPath} = /storage/app/run/<bundle>);
+     * result is {bundleName}/{moduleName}/libs/{abi}/{moduleName}.bin. Existence is not
+     * checked here, the caller validates it via realpath.
+     */
+    static std::string GetNativeBinPath(const std::string &bundleName, const std::string &moduleName,
+        const std::string &abi);
+    // Load libs/<abi>/*.so of one module: probe which abi dir exists, load only that one
+    void LoadModuleDepLibs(const AppInfo &appInfo, const std::string &module, bool useNs);
+    // Load module entry .bin, fallback to the legacy .so family when .bin is missing
+    void *LoadModuleEntry(const AppInfo &appInfo, const std::string &module,
+        const std::string &binPath, bool useNs);
+    // Legacy .so fallback family: new abi .so -> legacy abi .so -> module root lib{module}.so
+    void *LoadLegacyEntrySo(const AppInfo &appInfo, const std::string &module, bool useNs);
     static void HandleLifecycleTransaction(Ability &ability, const Want &want, int state);
     bool AttachBundle(uint64_t token);
     void Run();
@@ -56,6 +76,8 @@ private:
     std::map<uint64_t, Ability *> abilities_ {};
     SvcIdentity *identity_ { nullptr };
     std::list<void *> handle_ {};
+    Dl_namespace appNs_ {};
+    bool appNsCreated_ = false;
     static bool isNativeApp_;
     static std::atomic<bool> isAppRunning_;
 #ifdef ABILITY_WINDOW_SUPPORT
