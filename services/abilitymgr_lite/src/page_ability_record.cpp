@@ -15,6 +15,9 @@
 
 #include "page_ability_record.h"
 
+#include <cerrno>
+#include <csignal>
+
 #include "ability_connect_mission.h"
 #include "ability_info_utils.h"
 #include "ability_mission_record.h"
@@ -341,6 +344,24 @@ AbilityMsStatus PageAbilityRecord::ExitApp()
         appRecord_ = nullptr;
     }
     return status;
+}
+
+bool PageAbilityRecord::IsProcessTerminated() const
+{
+    if (appRecord_ == nullptr) {
+        return false;
+    }
+    pid_t pid = appRecord_->GetPid();
+    if (pid <= 0) {
+        return false;
+    }
+    // probing with signal 0: EPERM means alive but owned by another user
+    return (kill(pid, 0) == -1 && errno == ESRCH);
+}
+
+AppRecord *PageAbilityRecord::GetAppRecord() const
+{
+    return appRecord_;
 }
 
 AbilityMsStatus PageAbilityRecord::ConnectAbility()

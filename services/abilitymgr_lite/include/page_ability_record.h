@@ -56,6 +56,12 @@ public:
     AbilityMsStatus StopAbility() const;
     AbilityMsStatus ExitApp();
 
+    // true when the bound app process has already exited without reporting any
+    // lifecycle (e.g. a native entry crashing right after exec), which leaves a
+    // stale record blocking the stack
+    bool IsProcessTerminated() const;
+    AppRecord *GetAppRecord() const;
+
     // MissionRecord
     void SetMissionRecord(AbilityMissionRecord *missionRecord);
     const AbilityMissionRecord *GetMissionRecord() const;
