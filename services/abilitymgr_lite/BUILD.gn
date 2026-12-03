@@ -64,7 +64,7 @@ lite_library("abilityms") {
     }
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
       "${ace_engine_lite_path}/frameworks:ace_lite",
       "${hilog_lite_path}/frameworks/featured:hilog_static",
     ]
@@ -129,13 +129,52 @@ lite_library("abilityms") {
     ]
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
       "${appexecfwk_lite_path}/frameworks/bundle_lite:bundle",
       "${communication_path}/ipc/interfaces/innerkits/c/ipc:ipc_single",
       "${hilog_lite_path}/frameworks/featured:hilog_shared",
     ]
 
     defines = [ "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER" ]
+
+    if (ability_lite_application_fault_enable ||
+        (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable)) {
+      sources += [ "dfr/application_fault_manager.cpp" ]
+    }
+
+    if (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable) {
+      defines += [ "HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE" ]
+      deps += [ "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite" ]
+    }
+
+    if (ability_lite_application_fault_enable) {
+      assert(ohos_kernel_type == "linux",
+             "Service-owned process context currently requires Linux procfs")
+      sources += [
+        "//foundation/ability/ability_lite/interfaces/inner_api/abilitymgr_lite/dfr/application_fault_notification.cpp",
+        "dfr/application_fault_report_writer.cpp",
+        "dfr/application_process_context.cpp",
+      ]
+      defines += [
+        "SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE",
+        "APPLICATION_JAVASCRIPT_ERROR_ENABLE",
+        "APPLICATION_THREAD_FREEZE_WARNING_MS=$ability_lite_thread_freeze_warning_ms",
+        "APPLICATION_THREAD_FREEZE_MAX_ACTIONABLE_LAG_MS=$ability_lite_thread_freeze_max_actionable_lag_ms",
+        "APPLICATION_THREAD_FREEZE_TIMEOUT_MS=$ability_lite_thread_freeze_timeout_ms",
+        "APPLICATION_LIFECYCLE_WARNING_MS=$ability_lite_lifecycle_warning_ms",
+        "APPLICATION_LIFECYCLE_TIMEOUT_MS=$ability_lite_lifecycle_timeout_ms",
+      ]
+      if (ability_lite_hisysevent_enable) {
+        defines += [ "APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE" ]
+      }
+      if (ohos_kernel_type == "linux") {
+        deps += [
+          "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client:libfaultloggerd",
+          "//base/hiviewdfx/hicollie/frameworks/lite:fault_report_writer",
+          "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite_fault_reporter",
+        ]
+      }
+    }
 
     if (defined(ability_lite_config_ohos_aafwk_ams_task_size) &&
         ability_lite_config_ohos_aafwk_ams_task_size > 0) {
@@ -175,6 +214,17 @@ lite_library("abilityms") {
       "include",
       "include/task",
     ]
+    # dfr/application_fault_manager.h is included unconditionally by the app
+    # records; without feature macros the header degrades to inline no-ops, so
+    # keep its directory on the include path in every product config.
+    include_dirs += [ "." ]
+    if (ability_lite_application_fault_enable &&
+        ohos_kernel_type == "linux") {
+      include_dirs += [
+        "//base/hiviewdfx/faultloggerd/interfaces/common",
+        "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client/include",
+      ]
+    }
   }
 
   cflags = []

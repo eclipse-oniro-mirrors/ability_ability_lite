@@ -19,6 +19,10 @@
 #include "iproxy_client.h"
 #include "nocopyable.h"
 #include "want.h"
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || defined(APPLICATION_FAULT_NOTIFICATION_ENABLE) || \
+    defined(APPLICATION_JAVASCRIPT_ERROR_ENABLE)
+#include "dfr/application_fault_notification.h"
+#endif
 
 namespace OHOS {
 class AbilityMsClient {
@@ -37,9 +41,23 @@ public:
 
     int ScheduleAms(const Want *want, uint64_t token, const SvcIdentity *sid, int commandType) const;
 
+#if defined(APPLICATION_JAVASCRIPT_ERROR_ENABLE) || defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE)
+    // Scalar REGISTER/Freeze requests; JS fields use the private structured overload.
+    int NotifyAppFault(const ApplicationFaultNotification::Packet &packet,
+        ApplicationFaultNotification::Response &response) const;
+#endif
+
 private:
     AbilityMsClient() = default;
 
+#if defined(APPLICATION_JAVASCRIPT_ERROR_ENABLE) || defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE)
+    friend class ApplicationFaultClient;
+    // Internal synchronous path; workspace remains owned by the reporting thread.
+    int NotifyAppFault(const ApplicationFaultNotification::Packet &packet,
+        ApplicationFaultNotification::Response &response,
+        const ApplicationFaultNotification::JavascriptErrorPayloadView &view,
+        uint8_t *workspace, size_t workspaceBytes) const;
+#endif
     IClientProxy *amsProxy_ { nullptr };
 
     DISALLOW_COPY_AND_MOVE(AbilityMsClient);

@@ -41,6 +41,11 @@
 #include "ipc_skeleton.h"
 #include "log.h"
 #include "rpc_errno.h"
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+#include "dfr/application_fault_client.h"
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace OHOS {
 namespace {
@@ -65,6 +70,10 @@ bool AbilityThread::isDisplayInited_ = false;
 
 AbilityThread::~AbilityThread()
 {
+    ApplicationFreezeMonitor::GetInstance().Stop();
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    ApplicationFaultClient::GetInstance().Clear(faultBindingToken_);
+#endif
     AdapterFree(identity_);
     delete abilityScheduler_;
     abilityScheduler_ = nullptr;
@@ -190,6 +199,9 @@ void AbilityThread::PerformAppInit(const AppInfo &appInfo)
 
     int ret = UtilsSetEnv(GetDataPath());
     HILOG_INFO(HILOG_MODULE_APP, "Set env ret: %{public}d, App init end", ret);
+    // The ability manager service sends AppInit only after its queued AttachBundle
+    // work has bound the process identity.
+    (void)ApplicationFreezeMonitor::GetInstance().Start(*eventHandler_);
 }
 
 void AbilityThread::PerformAppExit()
@@ -209,6 +221,27 @@ void AbilityThread::PerformAppExit()
     handle_.clear();
 }
 
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+void AbilityThread::CompleteLifecycleMonitoring(int abilityType)
+{
+    if (abilityType == AbilityType::SERVICE) {
+        return;
+    }
+    bool foreground = false;
+    // Reuse the real Ability states; do not mirror the service's page table.
+    for (const auto &entry : abilities_) {
+        if (entry.second == nullptr || entry.second->abilityType_ == AbilityType::SERVICE) {
+            continue;
+        }
+        const auto state = entry.second->GetState();
+        if (state == STATE_ACTIVE || state == STATE_INACTIVE) {
+            foreground = true;
+        }
+    }
+    ApplicationFreezeMonitor::GetInstance().CompleteLifecycle(foreground);
+}
+#endif
+
 void AbilityThread::PerformTransactAbilityState(const Want &want, int state, uint64_t token, int abilityType)
 {
     HILOG_INFO(HILOG_MODULE_APP, "perform transact ability state to [%{public}d]", state);
@@ -217,6 +250,7 @@ void AbilityThread::PerformTransactAbilityState(const Want &want, int state, uin
     if ((iter == abilities_.end()) || (iter->second == nullptr)) {
         if (want.element == nullptr) {
             HILOG_ERROR(HILOG_MODULE_APP, "element name is null, fail to load ability");
+            CompleteLifecycleMonitoring(abilityType);
             AbilityMsClient::GetInstance().SchedulerLifecycleDone(token, STATE_INITIAL);
             return;
         }
@@ -224,6 +258,7 @@ void AbilityThread::PerformTransactAbilityState(const Want &want, int state, uin
         ability = AbilityLoader::GetInstance().GetAbilityByName(abilityName);
         if (ability == nullptr) {
             HILOG_ERROR(HILOG_MODULE_APP, "fail to load ability: %{public}s", abilityName);
+            CompleteLifecycleMonitoring(abilityType);
             AbilityMsClient::GetInstance().SchedulerLifecycleDone(token, STATE_INITIAL);
             return;
         }
@@ -246,6 +281,7 @@ void AbilityThread::PerformTransactAbilityState(const Want &want, int state, uin
     }
 
     HILOG_INFO(HILOG_MODULE_APP, "perform transact ability state done [%{public}d]", ability->GetState());
+    CompleteLifecycleMonitoring(abilityType);
     AbilityMsClient::GetInstance().SchedulerLifecycleDone(token, ability->GetState());
     if (ability->GetState() == STATE_ACTIVE) {
         StartAbilityCallback(want);
@@ -374,7 +410,17 @@ void AbilityThread::AttachBundle(uint64_t token)
     identity_->handle = IPC_INVALID_HANDLE;
     identity_->token = SERVICE_TYPE_ANONYMOUS;
     identity_->cookie = reinterpret_cast<uintptr_t>(&objectStub_);
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    int attachResult = AbilityMsClient::GetInstance().ScheduleAms(nullptr, token, identity_, ATTACH_BUNDLE);
+    if (attachResult != 0) {
+        HILOG_ERROR(HILOG_MODULE_APP, "APPLICATION_ATTACH_FAILED result=%{public}d", attachResult);
+    } else {
+        faultBindingToken_ = token;
+        ApplicationFaultClient::GetInstance().Configure(token, static_cast<uint32_t>(syscall(SYS_gettid)));
+    }
+#else
     AbilityMsClient::GetInstance().ScheduleAms(nullptr, token, identity_, ATTACH_BUNDLE);
+#endif
 }
 
 void AbilityThread::Run()

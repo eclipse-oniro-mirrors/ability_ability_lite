@@ -23,6 +23,7 @@
 #include "abilityms_client.h"
 #include "ability_scheduler.h"
 #include "ability_event_handler.h"
+#include "dfr/application_freeze_monitor.h"
 
 namespace OHOS {
 class AbilityThread : public Scheduler, public NoCopyable {
@@ -50,6 +51,12 @@ private:
     void Run();
 
     AbilityEventHandler *eventHandler_ { nullptr };
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    void CompleteLifecycleMonitoring(int abilityType);
+    uint64_t faultBindingToken_ { 0 };
+#else
+    void CompleteLifecycleMonitoring(int) {}
+#endif
     AbilityScheduler *abilityScheduler_ { nullptr };
     std::map<uint64_t, Ability *> abilities_ {};
     SvcIdentity *identity_ { nullptr };

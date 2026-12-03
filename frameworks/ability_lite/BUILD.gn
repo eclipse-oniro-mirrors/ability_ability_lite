@@ -47,7 +47,7 @@ lite_library("ability") {
     public_deps = [
       "${aafwk_lite_path}/frameworks/abilitymgr_lite:abilitymanager",
       "${hilog_lite_path}/frameworks/featured:hilog_static",
-      "${kv_store_path}/interfaces/inner_api/kv_store:kv_store",
+      "${kv_store_path}/interfaces/inner_api/kv_store",
     ]
 
     defines = []
@@ -93,10 +93,22 @@ lite_library("ability") {
       "${appexecfwk_lite_path}/frameworks/bundle_lite:bundle",
       "${communication_path}/ipc/interfaces/innerkits/c/ipc:ipc_single",
       "${hilog_lite_path}/frameworks/featured:hilog_shared",
-      "${kv_store_path}/interfaces/inner_api/kv_store:kv_store",
+      "${kv_store_path}/interfaces/inner_api/kv_store",
     ]
 
     defines = [ "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER" ]
+
+    if (ability_lite_application_fault_enable) {
+      sources += [
+        "src/dfr/application_freeze_monitor.cpp",
+      ]
+      defines += [
+        "SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE",
+        "APPLICATION_THREAD_FREEZE_WARNING_MS=${ability_lite_thread_freeze_warning_ms}",
+        "APPLICATION_THREAD_FREEZE_TIMEOUT_MS=${ability_lite_thread_freeze_timeout_ms}",
+        "APPLICATION_JAVASCRIPT_ERROR_ENABLE",
+      ]
+    }
 
     include_dirs = [
       "${aafwk_lite_path}/frameworks/abilitymgr_lite/include",
@@ -132,7 +144,7 @@ lite_library("ability") {
   cflags_cc = cflags
 
   if (ability_lite_enable_ohos_appexecfwk_feature_ability == true) {
-    public_deps += [ "${graphic_path}/../arkui/ui_lite:ui_lite" ]
+    public_deps += [ "${graphic_path}/../arkui/ui_lite" ]
   }
 
   if (ohos_kernel_type == "liteos_m") {
@@ -160,7 +172,9 @@ unittest("ability_main_test_lv0") {
 
   sources = [ "${ability_lite_path}/frameworks/ability_lite/unittest/ability_main_test.cpp" ]
 
-  include_dirs = [ "${aafwk_lite_path}/interfaces/inner_api/abilitymgr_lite" ]
+  include_dirs = [
+    "${aafwk_lite_path}/interfaces/inner_api/abilitymgr_lite",
+  ]
 }
 
 config("abilitykit_config") {
