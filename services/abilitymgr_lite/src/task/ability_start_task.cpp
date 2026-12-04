@@ -16,6 +16,7 @@
 #include "ability_start_task.h"
 
 #include "ability_stack_manager.h"
+#include "app_manager.h"
 
 namespace OHOS {
 AbilityStartTask::AbilityStartTask(AbilityMgrContext *context, const Want *want,
@@ -64,9 +65,27 @@ AbilityMsStatus AbilityStartTask::Execute()
         if (status.IsOk()) {
             topAbility->SetNextPageAbility(targetAbility);
             targetAbility->SetPrevPageAbility(topAbility);
-        } else {
-            stackManager.RemovePageAbility(*targetAbility, *abilityMgrContext_);
+            return status;
         }
+        // The top process may have exited before reporting any lifecycle (for
+        // example a native entry crashing right after exec). Its stale record
+        // rejects the inactive transition and blocks the whole stack: drop the
+        // stale record and its app record, then start the target directly.
+        if (topAbility->IsProcessTerminated()) {
+            PRINTD("AbilityStartTask", "top ability process terminated, remove stale record");
+            AppRecord *staleAppRecord = topAbility->GetAppRecord();
+            stackManager.RemovePageAbility(*topAbility, *abilityMgrContext_);
+            if (staleAppRecord != nullptr) {
+                AppManager::GetInstance().RemoveAppRecord(*staleAppRecord);
+            }
+            status = targetAbility->StartAbility();
+            if (status.IsProcessError() || status.IsTransactError()) {
+                // Clean page ability record if failure
+                stackManager.RemovePageAbility(*targetAbility, *abilityMgrContext_);
+            }
+            return status;
+        }
+        stackManager.RemovePageAbility(*targetAbility, *abilityMgrContext_);
         return status;
     }
     // step4: Start ability.
