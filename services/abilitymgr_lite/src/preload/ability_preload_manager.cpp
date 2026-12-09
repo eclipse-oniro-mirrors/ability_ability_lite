@@ -85,6 +85,15 @@ public:
         if (!IsUserIdle()) {
             return;
         }
+        // FEAT-20260729-001 resource gating: while available memory stays
+        // below the configured watermark or the CPU busy ratio stays above
+        // the threshold, skip this idle round. Stateless by design — the
+        // next heartbeat re-evaluates and preloading resumes on its own;
+        // already-suspended tasks are kept untouched.
+        if (!AcePreloadResourceOk()) {
+            PRINTI("PreloadManager", "resource low (mem/cpu), defer preload");
+            return;
+        }
         if (!HasUnpreloadedTargets()) {
             return;
         }
