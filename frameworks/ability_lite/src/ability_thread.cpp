@@ -23,8 +23,11 @@
 #include <cstdlib>
 #include <climits>
 #include <unistd.h>
+#include <vector>
+#include <cstdio>
 #include "ability_main.h"
 #include <cstring>
+#include "cJSON.h"
 #ifdef ABILITY_WINDOW_SUPPORT
 #include <common/graphic_startup.h>
 #include <common/task_manager.h>
@@ -69,6 +72,9 @@ constexpr static char NATIVE_LIB_ABI[] = "";
 constexpr static char NATIVE_LIB_ABI_LEGACY[] = "";
 #endif
 constexpr static char NATIVE_BIN_SUFFIX[] = ".bin";
+constexpr static char NATIVE_APP_ROOT[] = "/storage/app/run/";
+constexpr static char NATIVE_APP_PROFILE[] = "config.json";
+constexpr static size_t MAX_PROFILE_SIZE = 64 * 1024; // installed config.json size cap
 constexpr static char APP_NS_DEFAULT_NAME[] = "default";
 constexpr static char APP_NS_INHERIT_ALL_LIBS[] = "allow_all_shared_libs";
 
@@ -77,10 +83,174 @@ bool IsPathComponent(const std::string &value)
     return !value.empty() && value != "." && value != ".." && value.find('/') == std::string::npos;
 }
 
-std::string GetExecBinPath(const std::string &bundle, const std::string &module)
+// entry .bin candidates: {module}.bin / {ability}.bin / {bundle short name}.bin under both the
+// triple abi dir and the legacy abi dir, so the old layout libs/arm-linux-ohos/<module>.bin and the
+// new hap layouts libs/armeabi-v7a/<abilityName>.bin and libs/armeabi-v7a/<bundleShort>.bin are
+// picked up without re-packaging
+std::vector<std::string> GetExecBinCandidates(const std::string &bundle, const std::string &module,
+    const std::string &ability)
 {
-    return "/storage/app/run/" + bundle + "/" + module + "/libs/" + NATIVE_LIB_ABI + "/" + module +
-           NATIVE_BIN_SUFFIX;
+    const std::string base = std::string(NATIVE_APP_ROOT) + bundle + "/" + module + "/libs/";
+    const char *abis[] = { NATIVE_LIB_ABI, NATIVE_LIB_ABI_LEGACY };
+    // some packing tools name the entry bin after the bundle's last segment (com.ohos.foo -> foo.bin)
+    const size_t lastDot = bundle.rfind('.');
+    const std::string shortName = lastDot == std::string::npos ? "" : bundle.substr(lastDot + 1);
+    std::vector<std::string> candidates;
+    for (const char *abi : abis) {
+        if (abi == nullptr || *abi == '\0') {
+            continue;
+        }
+        candidates.push_back(base + abi + "/" + module + NATIVE_BIN_SUFFIX);
+        if (!ability.empty() && ability != module) {
+            candidates.push_back(base + abi + "/" + ability + NATIVE_BIN_SUFFIX);
+        }
+        if (!shortName.empty() && shortName != module && shortName != ability) {
+            candidates.push_back(base + abi + "/" + shortName + NATIVE_BIN_SUFFIX);
+        }
+    }
+    return candidates;
+}
+
+// reads the installed config.json and returns the srcPath of the given ability ("" when absent);
+// srcPath lets the entry bin keep any file name instead of the {module}/{ability}/{bundleShort}.bin
+// naming rule. Runs as root in the spawned child before exec, so the profile is always readable
+std::string GetAbilitySrcPath(const std::string &bundle, const std::string &module, const std::string &ability)
+{
+    const std::string profilePath = std::string(NATIVE_APP_ROOT) + bundle + "/" + module + "/" +
+                                    NATIVE_APP_PROFILE;
+    FILE *fp = fopen(profilePath.c_str(), "rb");
+    if (fp == nullptr) {
+        HILOG_ERROR(HILOG_MODULE_APP, "native exec: profile open fail %{public}s errno %{public}d",
+            profilePath.c_str(), errno);
+        return "";
+    }
+    std::string content;
+    char buf[256];
+    size_t nread = 0;
+    while ((nread = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        content.append(buf, nread);
+        if (content.size() > MAX_PROFILE_SIZE) {
+            (void)fclose(fp);
+            return "";
+        }
+    }
+    (void)fclose(fp);
+    cJSON *root = cJSON_Parse(content.c_str());
+    if (root == nullptr) {
+        HILOG_ERROR(HILOG_MODULE_APP, "native exec: profile parse fail size %{public}zu", content.size());
+        return "";
+    }
+    std::string srcPath;
+    const cJSON *abilities = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "module"), "abilities");
+    if (abilities == nullptr) {
+        HILOG_ERROR(HILOG_MODULE_APP, "native exec: profile has no module.abilities");
+    }
+    const cJSON *item = nullptr;
+    cJSON_ArrayForEach(item, abilities) {
+        const cJSON *nameItem = cJSON_GetObjectItem(item, "name");
+        if (nameItem == nullptr || !cJSON_IsString(nameItem) ||
+            strcmp(nameItem->valuestring, ability.c_str()) != 0) {
+            continue;
+        }
+        const cJSON *srcItem = cJSON_GetObjectItem(item, "srcPath");
+        if (srcItem != nullptr && cJSON_IsString(srcItem)) {
+            srcPath = srcItem->valuestring;
+        }
+        break;
+    }
+    cJSON_Delete(root);
+    HILOG_INFO(HILOG_MODULE_APP, "native exec: profile srcPath '%{public}s' for ability %{public}s",
+        srcPath.c_str(), ability.c_str());
+    return srcPath;
+}
+
+// srcPath candidates: packing tools place the native entry bin either under {module}/libs/<abi>/ or
+// right beside config.json, both layouts are tried for every usable abi name
+void AppendSrcPathCandidates(std::vector<std::string> &candidates, const std::string &bundleRoot,
+    const std::string &module, const std::string &srcName)
+{
+    const char *abis[] = { NATIVE_LIB_ABI, NATIVE_LIB_ABI_LEGACY };
+    for (const char *abi : abis) {
+        if (abi == nullptr || *abi == '\0') {
+            continue;
+        }
+        candidates.push_back(bundleRoot + PATH_SEPARATOR + module + "/libs/" + abi +
+                             PATH_SEPARATOR + srcName);
+    }
+    candidates.push_back(bundleRoot + PATH_SEPARATOR + module + PATH_SEPARATOR + srcName);
+}
+
+// picks the first candidate resolving to a real file strictly inside the bundle root: the realpath
+// prefix check rejects symlink or path-component escapes regardless of what the package config
+// declared (stronger than a plain candidate==canonical check, which only caught the leaf being a
+// symlink). Returns 0 with resolved set, 1 when every candidate misses, -1 on filesystem errors
+int FindValidCandidate(const std::vector<std::string> &candidates, const char *rootCanonical,
+    std::string &resolved)
+{
+    char canonical[PATH_MAX] = { 0 };
+    const size_t rootLen = strlen(rootCanonical);
+    for (const auto &candidate : candidates) {
+        if (candidate.size() >= PATH_MAX) {
+            continue;
+        }
+        if (realpath(candidate.c_str(), canonical) == nullptr) {
+            if (errno != ENOENT) {
+                return -1;
+            }
+            continue;
+        }
+        if (strncmp(canonical, rootCanonical, rootLen) == 0 && canonical[rootLen] == PATH_SEPARATOR[0] &&
+            canonical[rootLen + 1] != '\0') {
+            resolved = canonical;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// builds the candidate list (config.json srcPath first, then the {module}/{ability}/{bundleShort}.bin
+// naming rules) and resolves the first valid one into resolved; a missing or invalid profile just
+// drops the srcPath candidates. Returns 0 with resolved set, 1 when no candidate exists (the caller
+// falls back to the legacy dlopen loader), -1 on unexpected filesystem errors
+int ResolveExecBinPath(const std::string &bundle, const std::string &module, const std::string &abilityName,
+    std::string &resolved)
+{
+    char rootCanonical[PATH_MAX] = { 0 };
+    const std::string bundleRoot = std::string(NATIVE_APP_ROOT) + bundle;
+    if (realpath(bundleRoot.c_str(), rootCanonical) == nullptr) {
+        return 1;  // bundle root unresolvable: no candidate can be validated
+    }
+    std::vector<std::string> candidates;
+    const std::string srcName = GetAbilitySrcPath(bundle, module, abilityName);
+    if (!srcName.empty() && IsPathComponent(srcName)) {
+        AppendSrcPathCandidates(candidates, bundleRoot, module, srcName);
+    }
+    const std::vector<std::string> named = GetExecBinCandidates(bundle, module, abilityName);
+    candidates.insert(candidates.end(), named.begin(), named.end());
+    const int found = FindValidCandidate(candidates, rootCanonical, resolved);
+    if (found == 0) {
+        return 0;
+    }
+    return found;
+}
+
+// exports the OHOS_NATIVE_* contract variables and points LD_LIBRARY_PATH at the bin directory so
+// the spawned image can load its companion libraries; returns 0 on success
+int SetNativeExecEnv(const char *bundle, const char *module, const char *token, const std::string &abilityName,
+    const std::string &binPath)
+{
+    const char *abilityEnv = abilityName.empty() ? module : abilityName.c_str();
+    if (setenv("OHOS_NATIVE_TOKEN", token, 1) != 0 || setenv("OHOS_NATIVE_MODULE", module, 1) != 0 ||
+        setenv("OHOS_NATIVE_BUNDLE_NAME", bundle, 1) != 0 ||
+        setenv("OHOS_NATIVE_ABILITY_NAME", abilityEnv, 1) != 0) {
+        return -1;
+    }
+    const char *prior = getenv("LD_LIBRARY_PATH");
+    std::string libPath = binPath.substr(0, binPath.rfind('/'));
+    if (prior != nullptr && *prior != 0) {
+        libPath = std::string(prior) + ":" + libPath;
+    }
+    return setenv("LD_LIBRARY_PATH", libPath.c_str(), 1) != 0 ? -1 : 0;
 }
 
 bool IsExecModule(const std::string &module)
@@ -103,28 +273,27 @@ static uint32_t g_fontPsramBaseAddr[MIN_FONT_PSRAM_LENGTH / 4];
 }
 extern "C" int TryExecNativeAbility(const char *bundle, const char *module, const char *ability, const char *token)
 {
-    if (bundle == nullptr || module == nullptr || ability == nullptr || token == nullptr ||
+    if (bundle == nullptr || module == nullptr || token == nullptr ||
         !IsPathComponent(bundle) || !IsPathComponent(module)) {
         return -1;
     }
-    std::string path = GetExecBinPath(bundle, module);
-    char canonical[PATH_MAX];
-    if (realpath(path.c_str(), canonical) == nullptr) {
-        return errno == ENOENT ? 0 : -1;
+    // an unusable ability name only drops the ability-named candidates, the module-named ones stay valid
+    const std::string abilityName = (ability != nullptr && IsPathComponent(ability)) ? ability : "";
+    HILOG_INFO(HILOG_MODULE_APP, "native exec: bundle %{public}s module %{public}s ability %{public}s",
+        bundle, module, abilityName.c_str());
+    std::string path;
+    const int resolve = ResolveExecBinPath(bundle, module, abilityName, path);
+    if (resolve == -1) {
+        return -1;  // unexpected filesystem error: fail closed instead of falling back
     }
-    if (path != canonical || setenv("OHOS_NATIVE_TOKEN", token, 1) != 0 || setenv("OHOS_NATIVE_MODULE", module, 1) != 0 ||
-        setenv("OHOS_NATIVE_BUNDLE_NAME", bundle, 1) != 0 || setenv("OHOS_NATIVE_ABILITY_NAME", ability, 1) != 0) {
+    if (resolve == 1) {
+        // no native entry at all: caller falls back to the legacy dlopen loader
+        return 0;
+    }
+    if (SetNativeExecEnv(bundle, module, token, abilityName, path) != 0) {
         return -1;
     }
-    const char *prior = getenv("LD_LIBRARY_PATH");
-    std::string libPath = path.substr(0, path.rfind('/'));
-    if (prior != nullptr && *prior != 0) {
-        libPath = std::string(prior) + ":" + libPath;
-    }
-    if (setenv("LD_LIBRARY_PATH", libPath.c_str(), 1) != 0) {
-        return -1;
-    }
-    execl(canonical, bundle, static_cast<char *>(nullptr));
+    execl(path.c_str(), bundle, static_cast<char *>(nullptr));
     return -1;
 }
 std::atomic<bool> AbilityThread::isAppRunning_ { true };
