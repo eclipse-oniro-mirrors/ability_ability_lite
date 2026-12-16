@@ -36,7 +36,7 @@
 #include "dfr/application_process_context.h"
 #endif
 #include <system_error>
-#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) && defined(APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE)
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) && defined(APPLICATION_FAULT_HISYSEVENT_ENABLE)
 #include <fcntl.h>
 #endif
 
@@ -72,7 +72,7 @@ bool ValidProcessOwner(pid_t pid, uid_t uid)
 }
 #endif
 
-#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) && defined(APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE)
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) && defined(APPLICATION_FAULT_HISYSEVENT_ENABLE)
 void CaptureJavascriptProcessName(pid_t pid, uid_t uid, std::array<char, EVENT_PROCESS_NAME_BYTES> &name)
 {
     name.fill(0);
@@ -168,10 +168,10 @@ bool SameProcessThread(pid_t pid, uint32_t tid)
     return errno == EPERM;
 }
 
-Status AdmitFreeze(const HiviewDFX::Lite::FreezeReportKey &key, bool full, uint64_t receivedNs)
+Status AdmitFreeze(const FreezeReportKey &key, bool full, uint64_t receivedNs)
 {
-    using Result = HiviewDFX::Lite::FreezeReportCache::Result;
-    const auto result = HiviewDFX::Lite::FreezeReportCache::Receive(key, full, receivedNs);
+    using Result = FreezeReportCache::Result;
+    const auto result = FreezeReportCache::Receive(key, full, receivedNs);
     if ((!full && result == Result::ACCEPTED) ||
         (full && (result == Result::FULL_CLAIMED || result == Result::MISSING))) {
         return Status::ACCEPTED;
@@ -201,7 +201,7 @@ ApplicationFaultManager::ApplicationFaultManager()
 {
 #ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
     // Construct the worker dependency first so it outlives Stop/join at exit.
-    (void)HiviewDFX::Lite::FreezeReportCache::HasPending();
+    (void)FreezeReportCache::HasPending();
 #endif
 #ifdef HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE
     std::lock_guard<std::mutex> lock(mutex_);
@@ -560,7 +560,7 @@ void ApplicationFaultManager::QueueLifecycleJobLocked(Session &session, Session:
                                                       Phase targetPhase, uint64_t deadline, uint64_t nowNs,
                                                       uint64_t realtimeNs)
 {
-    HiviewDFX::Lite::FreezeReportKey key;
+    FreezeReportKey key;
     key.pid = session.pid;
     key.uid = session.uid;
     key.eventId = ability.lifecycleEventId;
@@ -673,8 +673,7 @@ Status ApplicationFaultManager::ValidateThreadFreezePacket(const Session &sessio
     return Status::ACCEPTED;
 }
 
-Status ApplicationFaultManager::GateNewThreadFreezeLocked(const Session &session, const Packet &packet,
-                                                          uint64_t receivedNs)
+Status ApplicationFaultManager::GateNewThreadFreezeLocked(const Session &session, uint64_t receivedNs)
 {
     if (hasActiveJob_ && activeBindingToken_ == session.bindingToken && activeEpoch_ == session.epoch &&
         activeThreadFreeze_) {
@@ -707,7 +706,7 @@ Status ApplicationFaultManager::AdmitAndEnqueueThreadFreezeLocked(Session &sessi
     if (realtimeNs == 0) {
         return Status::BUSY;
     }
-    HiviewDFX::Lite::FreezeReportKey key;
+    FreezeReportKey key;
     key.pid = session.pid;
     key.uid = session.uid;
     key.eventId = eventId;
@@ -715,6 +714,9 @@ Status ApplicationFaultManager::AdmitAndEnqueueThreadFreezeLocked(Session &sessi
     if (admission != Status::ACCEPTED) {
         return admission;
     }
+    // A rejected admission must not change the probe used to correlate the next Full.
+    session.freezeProbeId = packet.probeId;
+    session.freezeEventId = eventId;
     Job job;
     InitializeThreadFreezeInput(session, packet, receivedNs, job.freezeInput);
     job.freezeInput.startedMonotonicNs = packet.startedMonotonicNs;
@@ -742,7 +744,7 @@ Response ApplicationFaultManager::HandleThreadFreeze(Session &session, const Pac
         return response;
     }
     const bool newEvent = session.freezeProbeId != packet.probeId;
-    response.status = newEvent ? GateNewThreadFreezeLocked(session, packet, receivedNs)
+    response.status = newEvent ? GateNewThreadFreezeLocked(session, receivedNs)
                                : CheckThreadFreezePhase(session.freezeLastPhase, packet.phase);
     if (response.status != Status::ACCEPTED) {
         return response;
@@ -752,10 +754,6 @@ Response ApplicationFaultManager::HandleThreadFreeze(Session &session, const Pac
         return response;
     }
     const uint64_t eventId = newEvent ? (++nextEventId_ != 0 ? nextEventId_ : ++nextEventId_) : session.freezeEventId;
-    if (newEvent) {
-        session.freezeProbeId = packet.probeId;
-        session.freezeEventId = eventId;
-    }
     response.status = AdmitAndEnqueueThreadFreezeLocked(session, packet, eventId, receivedNs);
     return response;
 }
@@ -847,7 +845,7 @@ bool ApplicationFaultManager::LifecycleStillValid(const Session &session, const 
 
 ApplicationFaultWriteResult ApplicationFaultManager::ProcessJavascriptJob(Job &job)
 {
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
     CaptureJavascriptProcessName(job.input.pid, job.input.uid, job.input.eventProcessName);
 #endif
     return ApplicationFaultReportWriter::WriteJavascriptError(job.input);
@@ -856,10 +854,9 @@ ApplicationFaultWriteResult ApplicationFaultManager::ProcessJavascriptJob(Job &j
 void ApplicationFaultManager::FinishJobLocked(const Job &job, ApplicationFaultWriteResult result)
 {
     if (result == ApplicationFaultWriteResult::FAILED && job.freezeJob) {
-        HiviewDFX::Lite::FreezeReportCache::Fail(job.freezeInput.cacheKey,
-                                                 job.freezeInput.phase == Phase::WARNING
-                                                     ? HiviewDFX::Lite::FreezeAbandonReason::HALF
-                                                     : HiviewDFX::Lite::FreezeAbandonReason::FULL);
+        FreezeReportCache::Fail(job.freezeInput.cacheKey,
+                                job.freezeInput.phase == Phase::WARNING ? FreezeAbandonReason::HALF
+                                                                        : FreezeAbandonReason::FULL);
     }
     hasActiveJob_ = false;
     activeBindingToken_ = 0;
@@ -895,7 +892,7 @@ bool ApplicationFaultManager::IdleWaitLocked(std::unique_lock<std::mutex> &lock,
     wakeAtNs = std::min(wakeAtNs, HiviewDFX::Lite::NextCoreProcessKernelHeartbeatDeadline());
 #endif
 #ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
-    wakeAtNs = std::min(wakeAtNs, HiviewDFX::Lite::FreezeReportCache::NextDeadline());
+    wakeAtNs = std::min(wakeAtNs, FreezeReportCache::NextDeadline());
 #endif
     const uint64_t now = NowNs();
     if (wakeAtNs == UINT64_MAX) {
@@ -918,12 +915,14 @@ void ApplicationFaultManager::Work()
         HiviewDFX::Lite::PollCoreProcessKernelHeartbeat(NowNs());
 #endif
 #ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
-        HiviewDFX::Lite::FreezeReportCache::FlushWarnings(NowNs());
+        FreezeReportCache::FlushWarnings(NowNs());
         Job next;
         {
             std::unique_lock<std::mutex> lock(mutex_);
+            // Expiry can enqueue work. Consume it before sleeping until the next deadline.
+            const uint64_t deadline = CheckLifecycleDeadlinesLocked(NowNs());
             if (!TakeNextJobLocked(next)) {
-                if (IdleWaitLocked(lock, seenWakeSeq, CheckLifecycleDeadlinesLocked(NowNs()))) {
+                if (IdleWaitLocked(lock, seenWakeSeq, deadline)) {
                     return;
                 }
                 continue;

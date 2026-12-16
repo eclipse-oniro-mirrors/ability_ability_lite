@@ -216,9 +216,9 @@ bool Build(const JavascriptFaultReportInput &input, std::string &report)
 #ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
 struct PreparedFreezeRevision {
     std::string half;
-    HiviewDFX::Lite::FreezeReportDetails details;
+    FreezeReportDetails details;
     std::string report;
-    HiviewDFX::FaultLogFileState files;
+    FaultLogFileState files;
 };
 
 void PrepareFreezeDetails(const FreezeFaultReportInput &input,
@@ -230,12 +230,12 @@ void PrepareFreezeDetails(const FreezeFaultReportInput &input,
     auto &details = prepared.details;
     details.bodyOffset = prepared.report.size();
     details.halfHeader = "Timestamp:" + timestamp + "\nReason:" + reason + "\n";
-#ifdef HICOLLIE_FREEZE_HISYSEVENT_ENABLE
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
     const bool warning = input.phase == ApplicationFaultNotification::Phase::WARNING;
     const std::string process = LogText(input.processContext.processName);
-    (void)HiviewDFX::FaultLogEventReporter::Initialize(
+    (void)FaultLogEventReporter::Initialize(
         details.event,
-        warning ? HiviewDFX::FaultLogEventKind::APPFREEZE_WARNING : HiviewDFX::FaultLogEventKind::APP_FREEZE, input.pid,
+        warning ? FaultLogEventKind::APPFREEZE_WARNING : FaultLogEventKind::APP_FREEZE, input.pid,
         input.uid, LogText(input.identity.bundleName.data()), process, reason,
         warning ? "Half observation expired without matching Full" : "Half and Full combined", input.foreground,
         input.receivedRealtimeNs / 1000000ULL);
@@ -338,15 +338,15 @@ bool BuildFreeze(const FreezeFaultReportInput &input,
 }
 #endif
 
-ApplicationFaultWriteResult ManagedResult(HiviewDFX::FaultLogFileResult result)
+ApplicationFaultWriteResult ManagedResult(FaultLogFileResult result)
 {
-    if (result == HiviewDFX::FaultLogFileResult::COMPLETE) {
+    if (result == FaultLogFileResult::COMPLETE) {
         return ApplicationFaultWriteResult::PERSISTED;
     }
     return ApplicationFaultWriteResult::FAILED;
 }
 
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
 std::string JavascriptEventText(const char *text, size_t maximum)
 {
     std::string value = LogText(text);
@@ -368,24 +368,24 @@ std::string JavascriptEventText(const char *text, size_t maximum)
 ApplicationFaultWriteResult ApplicationFaultReportWriter::WriteJavascriptError(const JavascriptFaultReportInput &input)
 {
     std::string report;
-    HiviewDFX::FaultLogFileState files;
-    if (!Build(input, report) || !HiviewDFX::FaultLogFileWriter::Initialize(files, JS_CRASH, input.pid, input.targetTid,
+    FaultLogFileState files;
+    if (!Build(input, report) || !FaultLogFileWriter::Initialize(files, JS_CRASH, input.pid, input.targetTid,
                                                                             input.receivedRealtimeNs)) {
         return ApplicationFaultWriteResult::FAILED;
     }
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
-    HiviewDFX::FaultLogEventState event;
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
+    FaultLogEventState event;
     const std::string process = JavascriptEventText(input.eventProcessName.data(), 64);
     const std::string reason = JavascriptEventText(input.error.hasName ? input.error.name.data() : "", 128);
     const std::string summary = JavascriptEventText(input.error.hasMessage ? input.error.message.data() : "", 256);
-    const bool eventInitialized = HiviewDFX::FaultLogEventReporter::Initialize(
-        event, HiviewDFX::FaultLogEventKind::JAVASCRIPT_ERROR, input.pid, input.uid, input.identity.bundleName.data(),
+    const bool eventInitialized = FaultLogEventReporter::Initialize(
+        event, FaultLogEventKind::JAVASCRIPT_ERROR, input.pid, input.uid, input.identity.bundleName.data(),
         process, reason, summary, input.foreground, files.request.time);
 #endif
-    const auto result = HiviewDFX::FaultLogFileWriter::Write(files, report);
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
-    if (eventInitialized && result == HiviewDFX::FaultLogFileResult::COMPLETE) {
-        (void)HiviewDFX::FaultLogEventReporter::Send(event, files, result);
+    const auto result = FaultLogFileWriter::Write(files, report);
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
+    if (eventInitialized && result == FaultLogFileResult::COMPLETE) {
+        (void)FaultLogEventReporter::Send(event, files, result);
     }
 #endif
     return ManagedResult(result);
@@ -415,14 +415,14 @@ ApplicationFaultWriteResult ApplicationFaultReportWriter::WriteFreeze(const Free
     }
     PreparedFreezeRevision prepared;
     if (!BuildFreeze(observed, binderPeers, rawStack, prepared) ||
-        !HiviewDFX::FaultLogFileWriter::Initialize(prepared.files, APP_FREEZE, observed.pid, observed.targetTid,
+        !FaultLogFileWriter::Initialize(prepared.files, APP_FREEZE, observed.pid, observed.targetTid,
                                                    observed.receivedRealtimeNs)) {
         return ApplicationFaultWriteResult::FAILED;
     }
     if (observed.cacheKey.eventId == 0) {
-        return ManagedResult(HiviewDFX::FaultLogFileWriter::Write(prepared.files, prepared.report));
+        return ManagedResult(FaultLogFileWriter::Write(prepared.files, prepared.report));
     }
-    using Cache = HiviewDFX::Lite::FreezeReportCache;
+    using Cache = FreezeReportCache;
     bool completePair = false;
     const auto result = Cache::Write(observed.cacheKey, static_cast<uint32_t>(observed.phase), prepared.files,
                                      prepared.report, prepared.half, completePair, prepared.details);

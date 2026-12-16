@@ -156,8 +156,7 @@ private:
     static ApplicationFaultNotification::Status ValidateThreadFreezePacket(
         const Session &session, const ApplicationFaultNotification::Packet &packet, uint64_t receivedNs);
     ApplicationFaultNotification::Status
-    GateNewThreadFreezeLocked(const Session &session, const ApplicationFaultNotification::Packet &packet,
-                              uint64_t receivedNs);
+    GateNewThreadFreezeLocked(const Session &session, uint64_t receivedNs);
     static ApplicationFaultNotification::Status CheckThreadFreezePhase(
         ApplicationFaultNotification::Phase lastPhase, ApplicationFaultNotification::Phase packetPhase);
     ApplicationFaultNotification::Status

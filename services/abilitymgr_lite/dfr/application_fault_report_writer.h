@@ -33,9 +33,9 @@
 #elif defined(APPLICATION_JAVASCRIPT_ERROR_ENABLE)
 #include "dfr/application_fault_notification.h"
 #endif
-#include "fault_log_file_writer.h"
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
-#include "fault_log_event_reporter.h"
+#include "application_fault_file_writer.h"
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
+#include "application_fault_event_reporter.h"
 #endif
 
 namespace OHOS {
@@ -49,7 +49,7 @@ struct ApplicationFreezeCaptureEvidence {
 
 struct FreezeFaultReportInput {
     bool lifecycle = false;
-    HiviewDFX::Lite::FreezeReportKey cacheKey;
+    FreezeReportKey cacheKey;
     ApplicationFaultIdentity identity;
     uint64_t eventId = 0;
     uint64_t startedMonotonicNs = 0;
@@ -84,7 +84,7 @@ struct JavascriptFaultReportInput {
     pid_t pid = 0;
     uid_t uid = 0;
     uint32_t targetTid = 0;
-#ifdef APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE
+#ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
     std::array<char, EVENT_PROCESS_NAME_BYTES> eventProcessName{}; // Service-owned /proc comm, never client metadata.
 #endif
 };

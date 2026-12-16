@@ -31,7 +31,7 @@ declare_args() {
   # Core process kernel hungtask heartbeat registration from abilitymgr_lite.
   ability_lite_kernel_heartbeat_enable = false
 
-  # HiSysEvent delivery enablement for application JavaScript error reporting.
+  # HiSysEvent delivery enablement for AppFreeze, its warning and JavaScript errors.
   ability_lite_hisysevent_enable = false
 }
 

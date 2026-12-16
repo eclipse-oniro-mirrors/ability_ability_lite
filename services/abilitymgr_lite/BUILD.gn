@@ -16,6 +16,16 @@ import("//foundation/ability/ability_lite/ability_lite.gni")
 import(
     "//foundation/bundlemanager/bundle_framework_lite/bundle_framework_lite.gni")
 
+_monitor_spawn = false
+if (ohos_kernel_type == "linux" &&
+    path_exists("//base/hiviewdfx/hicollie/lite/hicollie_lite.gni")) {
+  import("//base/hiviewdfx/hicollie/lite/hicollie_lite.gni")
+  _monitor_spawn = hicollie_lite_sysfreeze_enabled
+}
+if (ability_lite_application_fault_enable && ability_lite_hisysevent_enable) {
+  import("//base/hiviewdfx/faultloggerd/faultloggerd.gni")
+}
+
 lite_library("abilityms") {
   if (ohos_kernel_type == "liteos_m") {
     target_type = "static_library"
@@ -144,6 +154,14 @@ lite_library("abilityms") {
 
     if (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable) {
       defines += [ "HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE" ]
+    }
+
+    if (_monitor_spawn) {
+      sources += [ "dfr/ams_spawn_timeout.cpp" ]
+      defines += [ "ABILITY_LITE_SPAWN_TIMEOUT_ENABLE" ]
+    }
+    if (_monitor_spawn ||
+        (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable)) {
       deps += [ "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite" ]
     }
 
@@ -152,7 +170,9 @@ lite_library("abilityms") {
              "Service-owned process context currently requires Linux procfs")
       sources += [
         "//foundation/ability/ability_lite/interfaces/inner_api/abilitymgr_lite/dfr/application_fault_notification.cpp",
+        "dfr/application_fault_file_writer.cpp",
         "dfr/application_fault_report_writer.cpp",
+        "dfr/freeze_report_cache.cpp",
         "dfr/application_process_context.cpp",
       ]
       defines += [
@@ -164,15 +184,17 @@ lite_library("abilityms") {
         "APPLICATION_LIFECYCLE_WARNING_MS=$ability_lite_lifecycle_warning_ms",
         "APPLICATION_LIFECYCLE_TIMEOUT_MS=$ability_lite_lifecycle_timeout_ms",
       ]
+      deps += [
+        "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client:libfaultloggerd",
+        "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite_fault_reporter",
+      ]
       if (ability_lite_hisysevent_enable) {
-        defines += [ "APPLICATION_JAVASCRIPT_HISYSEVENT_ENABLE" ]
-      }
-      if (ohos_kernel_type == "linux") {
-        deps += [
-          "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client:libfaultloggerd",
-          "//base/hiviewdfx/hicollie/frameworks/lite:fault_report_writer",
-          "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite_fault_reporter",
+        defines += [
+          "APPLICATION_FAULT_HISYSEVENT_ENABLE",
+          "FAULTLOGGERD_SMALL_BROKER_UID=$faultloggerd_report_broker_service_uid",
         ]
+        sources += [ "dfr/application_fault_event_reporter.cpp" ]
+        deps += [ "//base/hiviewdfx/hisysevent/interfaces/native/innerkits/hisysevent/small:hisysevent_small" ]
       }
     }
 
