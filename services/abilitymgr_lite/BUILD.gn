@@ -64,7 +64,7 @@ lite_library("abilityms") {
     }
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr",
+      "${ability_lite_samgr_lite_path}/samgr:samgr",
       "${ace_engine_lite_path}/frameworks:ace_lite",
       "${hilog_lite_path}/frameworks/featured:hilog_static",
     ]
@@ -138,7 +138,7 @@ lite_library("abilityms") {
     ]
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr",
+      "${ability_lite_samgr_lite_path}/samgr:samgr",
       "${ace_engine_lite_path}/frameworks/preload:ace_preload",
       "${appexecfwk_lite_path}/frameworks/bundle_lite:bundle",
       "${communication_path}/ipc/interfaces/innerkits/c/ipc:ipc_single",

@@ -58,8 +58,7 @@ AbilityMsStatus AbilityPreloadResumeTask::Execute()
         topAbility = nullptr; // already foreground, nothing to hand over
     }
 
-    // 3. Reset preload mode and clear want data
-    targetAbility->SetPreloadMode(false);
+    // 3. Clear the preload want-data marker
     SetWantData(&targetAbility->GetWant(), nullptr, 0);
 
     // 4. Move the preloaded app's mission to top of default stack

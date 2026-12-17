@@ -48,9 +48,6 @@ public:
     const BundleInfo& GetBundleInfo() const;
     void SetBundleInfo(const BundleInfo &bundleInfo);
 
-    // FEAT-20260729-001: preload mode flag (additive accessor pair)
-    void SetPreloadMode(bool isPreload) { isPreload_ = isPreload; }
-    bool IsPreloadMode() const { return isPreload_; }
     Want &GetWant() { return want_; }
 
     // LifeCycle
@@ -111,7 +108,6 @@ private:
     BundleInfo bundleInfo_ = {};
     Want want_ = {};
     State currentState_ = STATE_UNINITIALIZED;
-    bool isPreload_ = false; // FEAT-20260729-001: preload mode flag
     uint64_t token_ { 0 };
 
     bool startDone_ = false;

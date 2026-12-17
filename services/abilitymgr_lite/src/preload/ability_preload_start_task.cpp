@@ -47,7 +47,6 @@ AbilityMsStatus AbilityPreloadStartTask::Execute()
         return AbilityMsStatus::TaskStatus("prelaunch", "create ability record failed");
     }
     targetAbility->SetBundleInfo(*bundleInfo_);
-    targetAbility->SetPreloadMode(true);
     targetAbility->SetCurrentState(STATE_BACKGROUND);
 
     // 2. Find or create mission record, push ability to it
