@@ -41,9 +41,9 @@ void LogFullResult(const FreezeReportKey &key, const FaultLogFileState &files, b
                    FaultLogFileResult result)
 {
     PRINTI("ApplicationFault", "FREEZE_FINAL category=appfreeze pair=%{public}u status=%{public}u pid=%{public}d "
-                        "log_path=%{public}s half_path=%{public}s",
-                        completePair ? 1U : 0U, static_cast<unsigned>(result), key.pid, files.logPath.c_str(),
-                        files.halfPath.c_str());
+        "log_path=%{public}s half_path=%{public}s",
+        completePair ? 1U : 0U, static_cast<unsigned>(result), key.pid, files.logPath.c_str(),
+        files.halfPath.c_str());
 }
 } // namespace
 
@@ -54,7 +54,7 @@ bool FreezeReportKey::operator==(const FreezeReportKey &other) const
 
 FreezeReportCache::Result FreezeReportCache::ReceiveHalf(const FreezeReportKey &key, uint64_t receivedNs)
 {
-    if (key.pid <= 0 || key.uid < 0 || key.eventId == 0 || receivedNs == 0 || receivedNs > UINT64_MAX - WINDOW_NS) {
+    if (key.pid <= 0 || key.uid < 0 || key.eventId == 0 || receivedNs == 0 || receivedNs > UINT64_MAX - windowNs) {
         return Result::INVALID;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -74,7 +74,7 @@ FreezeReportCache::Result FreezeReportCache::ReceiveHalf(const FreezeReportKey &
         }
         FreezeReportCache::ClearSlot(slot);
         slot.key = key;
-        slot.deadline = receivedNs + WINDOW_NS;
+        slot.deadline = receivedNs + windowNs;
         slot.state = State::CAPTURING;
         return Result::ACCEPTED;
     }
@@ -96,7 +96,7 @@ FreezeReportCache::Result FreezeReportCache::ReceiveFull(const FreezeReportKey &
         if (slot.state == State::FULL) {
             return Result::DUPLICATE;
         }
-        if (receivedNs < slot.deadline - WINDOW_NS || receivedNs >= slot.deadline || slot.state == State::WARNING) {
+        if (receivedNs < slot.deadline - windowNs || receivedNs >= slot.deadline || slot.state == State::WARNING) {
             return Result::MISSING;
         }
         slot.state = State::FULL;
@@ -107,7 +107,7 @@ FreezeReportCache::Result FreezeReportCache::ReceiveFull(const FreezeReportKey &
 
 bool FreezeReportCache::StoreHalf(const FreezeReportKey &key, const std::string &report)
 {
-    if (report.empty() || report.size() > REPORT_BYTES) {
+    if (report.empty() || report.size() > reportBytes) {
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -303,7 +303,7 @@ FreezeReportCache::WriteOutcome FreezeReportCache::CacheHalf(const FreezeReportK
         if (slot.state == State::FREE || !(slot.key == key)) {
             continue;
         }
-        if (report.empty() || report.size() > REPORT_BYTES || !slot.report.empty()) {
+        if (report.empty() || report.size() > reportBytes || !slot.report.empty()) {
             if (slot.state == State::CAPTURING && slot.report.empty()) {
                 ClearSlot(slot);
             }
@@ -384,10 +384,10 @@ FreezeReportCache::WriteOutcome FreezeReportCache::Write(const FreezeReportKey &
     if (details.bodyOffset > report.size()) {
         return WriteOutcome::FAILED;
     }
-    if (phase == PHASE_HALF) {
+    if (phase == phaseHalf) {
         return owner.CacheHalf(key, files, report, details);
     }
-    if (phase != PHASE_FULL || files.failed) {
+    if (phase != phaseFull || files.failed) {
         return WriteOutcome::FAILED;
     }
     return owner.EmitFull(key, files, report, half, completePair, details);
@@ -404,8 +404,8 @@ bool FreezeReportCache::FlushOne(uint64_t nowNs, FreezeReportKey &key)
     Composition(report, "appfreeze_warning", "half_only");
     const auto result = FaultLogFileWriter::Write(files, report);
     PRINTI("ApplicationFault", "FREEZE_FINAL category=appfreeze_warning status=%{public}u pid=%{public}d "
-                        "log_path=%{public}s",
-                        static_cast<unsigned>(result), key.pid, files.logPath.c_str());
+        "log_path=%{public}s",
+        static_cast<unsigned>(result), key.pid, files.logPath.c_str());
     if (result == FaultLogFileResult::COMPLETE) {
         PublishCompleted(files, details);
     }
@@ -417,7 +417,7 @@ void FreezeReportCache::FlushWarnings(uint64_t nowNs)
 {
     auto &owner = Owner();
     FreezeReportKey key;
-    for (size_t processed = 0; processed < MAX_WARNING_FLUSH; ++processed) {
+    for (size_t processed = 0; processed < maxWarningFlush; ++processed) {
         if (!owner.FlushOne(nowNs, key)) {
             return;
         }

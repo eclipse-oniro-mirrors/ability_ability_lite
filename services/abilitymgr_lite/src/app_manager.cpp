@@ -22,7 +22,7 @@
 #include "token_generate.h"
 #include "util/abilityms_log.h"
 #ifdef ABILITY_LITE_SPAWN_TIMEOUT_ENABLE
-#include "dfr/ams_spawn_timeout.h"
+#include "dfr/appspawn_timeout.h"
 #endif
 
 namespace OHOS {
@@ -37,11 +37,11 @@ AppRecord *AppManager::StartAppProcess(const BundleInfo &bundleInfo)
     uint64_t token = TokenGenerate::GenerateToken();
     appRecord = new AppRecord(bundleInfo, token);
 #ifdef ABILITY_LITE_SPAWN_TIMEOUT_ENABLE
-    const int timerId = StartAmsSpawnTimer();
+    const int timerId = StartAppSpawnTimer();
 #endif
     AbilityMsStatus status = spawnClient_.SpawnProcess(*appRecord);
 #ifdef ABILITY_LITE_SPAWN_TIMEOUT_ENABLE
-    CancelAmsSpawnTimer(timerId);
+    CancelAppSpawnTimer(timerId);
 #endif
     if (!status.IsOk()) {
         status.LogStatus();

@@ -46,13 +46,13 @@ enum class FreezeAbandonReason : uint8_t { HALF, FULL, SLOT };
 // Bounded 2-slot owner Half/Full freeze pairing cache with single-shot HiSysEvent write.
 class FreezeReportCache final {
 public:
-    static constexpr size_t SLOT_COUNT = 2;
-    static constexpr size_t REPORT_BYTES = 192 * 1024;
-    static constexpr size_t COMPLETED_COUNT = 32;
-    static constexpr size_t MAX_WARNING_FLUSH = 8;
-    static constexpr uint64_t WINDOW_NS = 60000000000ULL;
-    static constexpr uint32_t PHASE_HALF = 1;
-    static constexpr uint32_t PHASE_FULL = 2;
+    static constexpr size_t slotCount = 2;
+    static constexpr size_t reportBytes = 192 * 1024;
+    static constexpr size_t completedCapacity = 32;
+    static constexpr size_t maxWarningFlush = 8;
+    static constexpr uint64_t windowNs = 60000000000ULL;
+    static constexpr uint32_t phaseHalf = 1;
+    static constexpr uint32_t phaseFull = 2;
     enum class Result { ACCEPTED, DUPLICATE, FULL_CLAIMED, MISSING, LIMIT, INVALID };
     enum class WriteOutcome { CACHED, COMPLETE, FAILED };
 
@@ -98,8 +98,8 @@ private:
         std::string text;
     };
     mutable std::mutex mutex_;
-    std::array<Slot, SLOT_COUNT> slots_{};
-    std::array<FreezeReportKey, COMPLETED_COUNT> completed_{};
+    std::array<Slot, slotCount> slots_{};
+    std::array<FreezeReportKey, completedCapacity> completed_{};
     size_t completedCount_ = 0;
     size_t completedNext_ = 0;
 

@@ -157,7 +157,7 @@ lite_library("abilityms") {
     }
 
     if (_monitor_spawn) {
-      sources += [ "dfr/ams_spawn_timeout.cpp" ]
+      sources += [ "dfr/appspawn_timeout.cpp" ]
       defines += [ "ABILITY_LITE_SPAWN_TIMEOUT_ENABLE" ]
     }
     if (_monitor_spawn ||

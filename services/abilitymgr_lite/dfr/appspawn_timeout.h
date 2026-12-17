@@ -12,12 +12,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef OHOS_ABILITY_LITE_AMS_SPAWN_TIMEOUT_H
-#define OHOS_ABILITY_LITE_AMS_SPAWN_TIMEOUT_H
+#ifndef OHOS_ABILITY_LITE_APPSPAWN_TIMEOUT_H
+#define OHOS_ABILITY_LITE_APPSPAWN_TIMEOUT_H
 
 namespace OHOS {
-// Only covers the synchronous AMS -> AppSpawn call, before application lifecycle scheduling.
-int StartAmsSpawnTimer();
-void CancelAmsSpawnTimer(int timerId);
+// Only covers the synchronous ability manager service -> AppSpawn call, before application lifecycle scheduling.
+int StartAppSpawnTimer();
+void CancelAppSpawnTimer(int timerId);
 } // namespace OHOS
 #endif

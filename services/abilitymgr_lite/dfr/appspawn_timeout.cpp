@@ -12,16 +12,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include "ams_spawn_timeout.h"
+#include "appspawn_timeout.h"
 
 #include "util/abilityms_log.h"
 #include "xcollie.h"
 
 namespace OHOS {
-int StartAmsSpawnTimer()
+int StartAppSpawnTimer()
 {
-    constexpr unsigned int SPAWN_TIMEOUT_SECONDS = 6;
-    const int id = HiviewDFX::XCollie::GetInstance().SetTimer("AMS.SpawnProcess", SPAWN_TIMEOUT_SECONDS,
+    constexpr unsigned int spawnTimeoutSeconds = 6;
+    const int id = HiviewDFX::XCollie::GetInstance().SetTimer("AbilityManager.SpawnProcess", spawnTimeoutSeconds,
         nullptr, nullptr, HiviewDFX::XCOLLIE_FLAG_LOG);
     if (id <= 0) {
         PRINTW("AppManager", "cannot start AppSpawn timeout monitor");
@@ -29,7 +29,7 @@ int StartAmsSpawnTimer()
     return id;
 }
 
-void CancelAmsSpawnTimer(int timerId)
+void CancelAppSpawnTimer(int timerId)
 {
     if (timerId > 0) {
         HiviewDFX::XCollie::GetInstance().CancelTimer(timerId);

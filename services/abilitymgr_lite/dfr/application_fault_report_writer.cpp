@@ -370,7 +370,7 @@ ApplicationFaultWriteResult ApplicationFaultReportWriter::WriteJavascriptError(c
     std::string report;
     FaultLogFileState files;
     if (!Build(input, report) || !FaultLogFileWriter::Initialize(files, JS_CRASH, input.pid, input.targetTid,
-                                                                            input.receivedRealtimeNs)) {
+        input.receivedRealtimeNs)) {
         return ApplicationFaultWriteResult::FAILED;
     }
 #ifdef APPLICATION_FAULT_HISYSEVENT_ENABLE
@@ -416,7 +416,7 @@ ApplicationFaultWriteResult ApplicationFaultReportWriter::WriteFreeze(const Free
     PreparedFreezeRevision prepared;
     if (!BuildFreeze(observed, binderPeers, rawStack, prepared) ||
         !FaultLogFileWriter::Initialize(prepared.files, APP_FREEZE, observed.pid, observed.targetTid,
-                                                   observed.receivedRealtimeNs)) {
+            observed.receivedRealtimeNs)) {
         return ApplicationFaultWriteResult::FAILED;
     }
     if (observed.cacheKey.eventId == 0) {
