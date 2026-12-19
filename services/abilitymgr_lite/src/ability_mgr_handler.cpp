@@ -278,7 +278,7 @@ void AbilityMgrHandler::RestartApp(const char *bundleName)
         // preload seam — the feature cleans the dead app's
         // records off the ability stack so it cannot block other apps from
         // starting
-        if (PreloadManager::GetInstance().ShouldRestartOnQueryFail(bundleName)) {
+        if (PreloadManager::GetInstance().ShouldRestartOnQueryFail()) {
             bundleInfo.bundleName = const_cast<char *>(bundleName);
             status = abilityWorker_.RestartApp(bundleInfo);
             if (status.IsNoActiveAbility()) {

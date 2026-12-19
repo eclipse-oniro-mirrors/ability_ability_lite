@@ -164,9 +164,8 @@ public:
         AcePreloadUnregister(bundleName);
     }
 
-    bool ShouldRestartOnQueryFail(const char *bundleName) override
+    bool ShouldRestartOnQueryFail() override
     {
-        (void)bundleName;
         // Dead-app stack-cleanup defense (FIX?⑤): rides the feature, so an
         // inert feature keeps the upstream plain-return behavior.
         return AcePreloadInit();

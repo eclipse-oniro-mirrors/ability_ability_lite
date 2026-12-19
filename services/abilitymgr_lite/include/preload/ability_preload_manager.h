@@ -89,9 +89,8 @@ public:
      * cleaned off the ability stack (dead app blocking defense); the caller
      * performs the cleanup when true is returned.
      */
-    virtual bool ShouldRestartOnQueryFail(const char *bundleName)
+    virtual bool ShouldRestartOnQueryFail()
     {
-        (void)bundleName;
         return false;
     }
 
