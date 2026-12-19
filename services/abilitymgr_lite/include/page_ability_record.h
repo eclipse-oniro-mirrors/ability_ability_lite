@@ -47,8 +47,11 @@ public:
     // BundleInfo
     const BundleInfo& GetBundleInfo() const;
     void SetBundleInfo(const BundleInfo &bundleInfo);
-
+#ifdef ENABLE_PRELOAD_APP // app preload
+    // write access for the preload resume task (clears the
+    // preload marker from Want.data before the standard resume flow)
     Want &GetWant() { return want_; }
+#endif
 
     // LifeCycle
     AbilityMsStatus StartAbility();

@@ -61,10 +61,12 @@ enum AmsCommand {
     TERMINATE_MISSION,
     TERMINATE_ALL,
     COMMAND_END,
-    // FEAT-20260729-001: idle check dispatch id (slite service). Placed after
+#ifdef ENABLE_PRELOAD_APP // app preload
+    // idle check dispatch id (slite service). Placed after
     // COMMAND_END on purpose: it never enters AbilityInnerFeature's function
     // table on linux. Additive enum value, zero runtime cost when unused.
     IDLE_CHECK,
+#endif
 };
 
 #ifndef __LITEOS_M__

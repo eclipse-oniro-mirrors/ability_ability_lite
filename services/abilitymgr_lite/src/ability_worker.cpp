@@ -33,9 +33,11 @@
 #include "ability_terminate_task.h"
 #include "app_restart_task.h"
 #include "app_terminate_task.h"
-// FEAT-20260729-001: preload tasks (additive, served through the PreloadManager seam)
+#ifdef ENABLE_PRELOAD_APP // app preload
+// preload tasks (additive, served through the PreloadManager seam)
 #include "ability_preload_start_task.h"
 #include "ability_preload_resume_task.h"
+#endif
 #include "util/abilityms_helper.h"
 
 namespace OHOS {
@@ -59,8 +61,9 @@ AbilityMsStatus AbilityWorker::StartAbility(const Want &want, const AbilityInfo 
     AbilityStartTask startTask(abilityMgrContext_, &want, &target, &bundleInfo);
     return startTask.Execute();
 }
+#ifdef ENABLE_PRELOAD_APP // app preload
 
-// FEAT-20260729-001: background record creation for a preload launch
+// background record creation for a preload launch
 // (launcher stays on top; the app task carries the "preload" Want.data)
 AbilityMsStatus AbilityWorker::StartAbilityForPreload(const Want &want, const AbilityInfo &target,
     const BundleInfo &bundleInfo)
@@ -69,12 +72,13 @@ AbilityMsStatus AbilityWorker::StartAbilityForPreload(const Want &want, const Ab
     return prelaunchTask.Execute();
 }
 
-// FEAT-20260729-001: bring a suspended preloaded app back to the foreground
+// bring a suspended preloaded app back to the foreground
 AbilityMsStatus AbilityWorker::ResumePreloadAbility(const Want &want)
 {
     AbilityPreloadResumeTask resumeTask(abilityMgrContext_, &want);
     return resumeTask.Execute();
 }
+#endif // ENABLE_PRELOAD_APP
 
 AbilityMsStatus AbilityWorker::AttachBundle(const AbilityThreadClient &client)
 {

@@ -21,7 +21,7 @@
 
 namespace OHOS {
 /**
- * FEAT-20260729-001: brings a suspended preloaded app back to the
+ * brings a suspended preloaded app back to the
  * foreground: finds its ability record, drops the preload mode, activates
  * it, moves its mission to the top of the default stack and inactivates the
  * previously top ability (usually the launcher).

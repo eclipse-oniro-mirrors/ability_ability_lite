@@ -100,6 +100,23 @@ AbilityMsStatus AbilityPreloadResumeTask::Execute()
     if (status.IsOk()) {
         topAbility->SetNextPageAbility(targetAbility);
         targetAbility->SetPrevPageAbility(topAbility);
+    } else {
+        // Rollback the stack mutations above: the INACTIVE transaction to
+        // the previous foreground record failed, so the handover will not
+        // complete. Restore the previous foreground mission and top stack
+        // so the caller's fallback (standard start path) sees the
+        // pre-resume layout — otherwise the target record is already the
+        // stack top and GeneratePageAbility returns it as "target == top",
+        // dead-ending the fallback start with "generate ability record
+        // failure".
+        auto *prevMission = const_cast<AbilityMissionRecord *>(topAbility->GetMissionRecord());
+        if (prevMission != nullptr) {
+            auto *prevStack = const_cast<AbilityMissionStack *>(prevMission->GetMissionStack());
+            if (prevStack != nullptr) {
+                prevStack->MoveMissionRecordToTop(*prevMission);
+                abilityMgrContext_->SetTopMissionStacks(prevStack);
+            }
+        }
     }
     return status;
 }

@@ -24,7 +24,7 @@ class AbilityWorker;
 class BundleMsClient;
 
 /**
- * FEAT-20260729-001: app preload manager seam (Null-Object pattern).
+ * app preload manager seam (Null-Object pattern).
  *
  * The ability manager core calls into this interface at its integration
  * points instead of using preprocessor switches. This base class is

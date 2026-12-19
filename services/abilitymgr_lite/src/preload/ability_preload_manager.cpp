@@ -15,6 +15,7 @@
 
 #include "ability_preload_manager.h"
 
+#include <atomic>
 #include <pthread.h>
 #include <cstring>
 #include <unistd.h>
@@ -41,7 +42,7 @@ void IdleCheckReqHandler(const Request *request, const Response *response)
 } // namespace
 
 /**
- * FEAT-20260729-001: Linux implementation of the preload manager seam.
+ * Linux implementation of the preload manager seam.
  *
  * This translation unit replaces the H2 null binding: the manager is always
  * compiled (ADR-17, no GN switch) and drives the real preload pipeline. When
@@ -66,6 +67,17 @@ public:
 
     void OnServiceInited() override
     {
+        // One-shot guard. This entry is reached through the exported
+        // AmsInnerInterface::StartKeepAliveApps proxy (invoked by BMS on
+        // BUNDLE_SERVICE_INITED), so it is IPC-reachable in principle. A second
+        // run would re-run CleanupAll — deleting state files of apps this boot
+        // has already suspended — and spawn a duplicate heartbeat thread. The
+        // normal boot sequence delivers it exactly once.
+        static std::atomic<bool> serviced { false };
+        if (serviced.exchange(true)) {
+            PRINTE("PreloadManager", "OnServiceInited called twice, ignore");
+            return;
+        }
         // Runtime feature gate (replaces the original compile-time feature
         // switch): with the feature disabled the stub
         // answers false and the service stays on its upstream behavior —
@@ -75,17 +87,19 @@ public:
             return;
         }
         // Clean up stale preload state files from a previous boot before
-        // anything can register again (behavior asset 5-10).
+        // anything can register again (behavior asset 5-10). Restart story:
+        // the ability manager lives in the foundation process, whose death
+        // reboots the whole system (init.cfg importance=1 ->
+        // SERVICE_ATTR_IMPORTANT -> init ReapService -> StopAllServices +
+        // RebootSystem). No same-boot restart exists; the residue removed
+        // here is always from a previous boot, never from live apps.
         AcePreloadCleanupAll();
         StartIdleDetectionTimer();
     }
 
     void OnIdleCheck() override
     {
-        if (!IsUserIdle()) {
-            return;
-        }
-        // FEAT-20260729-001 resource gating: while available memory stays
+        // resource gating: while available memory stays
         // below the configured watermark or the CPU busy ratio stays above
         // the threshold, skip this idle round. Stateless by design — the
         // next heartbeat re-evaluates and preloading resumes on its own;
@@ -126,8 +140,12 @@ public:
         const char *bundleName = want.element->bundleName;
         // Resume fast-path (Hook #1): when the clicked app was preloaded and
         // is suspended, resume it instead of walking the standard start path.
-        // AcePreloadSetLaunching guards the preload's own StartAbility against
-        // re-entering this hook (resume-waiting-for-suspend deadlock).
+        // The preload's own launch cannot re-enter this hook: PreloadApp goes
+        // through worker_->StartAbilityForPreload, which runs the start task
+        // directly and never sends an AMS_START_ABILITY message. (The
+        // AcePreloadSetLaunching flag serves the single-process LiteOS-M
+        // variant, where both paths share one entry; on Linux it has no
+        // caller.)
         if (!AceIsAppPreloaded(bundleName) || !AceResumePreloadedApp(bundleName)) {
             return false;
         }
@@ -160,7 +178,7 @@ private:
         pthread_t tid;
         int ret = pthread_create(&tid, nullptr, IdleTimerThread, this);
         if (ret != 0) {
-            PRINTI("PreloadManager", "failed to create idle timer thread");
+            PRINTE("PreloadManager", "failed to create idle timer thread");
             return;
         }
         pthread_detach(tid);
@@ -192,13 +210,6 @@ private:
             PRINTI("PreloadManager", "idle timer: SAMGR_SendRequest ret=%d", ret);
         }
         return nullptr;
-    }
-
-    bool IsUserIdle()
-    {
-        int threshold = AcePreloadGetIdleThreshold();
-        PRINTD("PreloadManager", "idle check, threshold=%ds", threshold);
-        return true;
     }
 
     bool HasUnpreloadedTargets()
@@ -237,7 +248,7 @@ private:
             return;
         }
         if (!AcePreloadInit()) {
-            PRINTI("PreloadManager", "preload init failed, config not found");
+            PRINTE("PreloadManager", "preload init failed: invalid config, parse failed");
             return;
         }
 
@@ -246,15 +257,15 @@ private:
         AbilityMsStatus status = client_->QueryBundleInfo(bundleName, &bundleInfo);
         if (!status.IsOk()) {
             status.LogStatus();
-            PRINTI("PreloadManager", "PreloadApp: query bundleInfo failed for %s", bundleName);
+            PRINTE("PreloadManager", "PreloadApp: query bundleInfo failed for %s", bundleName);
             return;
         }
         if (bundleInfo.numOfAbility <= 0 || bundleInfo.abilityInfos[0].name == nullptr) {
-            PRINTI("PreloadManager", "PreloadApp: no ability found for %s", bundleName);
+            PRINTE("PreloadManager", "PreloadApp: no ability found for %s", bundleName);
             return;
         }
         if (!AcePreloadRegister(bundleName)) {
-            PRINTI("PreloadManager", "PreloadApp: register failed for %s, abort", bundleName);
+            PRINTE("PreloadManager", "PreloadApp: register failed for %s, abort", bundleName);
             return;
         }
         ElementName element = {};
@@ -265,7 +276,7 @@ private:
         AbilityInfo target = {};
         status = client_->QueryAbilityInfo(&want, &target);
         if (!status.IsOk()) {
-            PRINTI("PreloadManager", "PreloadApp: query abilityInfo failed for %s", bundleName);
+            PRINTE("PreloadManager", "PreloadApp: query abilityInfo failed for %s", bundleName);
             ClearWant(&want);
             ClearElement(&element);
             AcePreloadUnregister(bundleName);
@@ -276,7 +287,7 @@ private:
         ClearWant(&want);
         ClearElement(&element);
         if (!status.IsOk()) {
-            PRINTI("PreloadManager", "PreloadApp: StartAbilityForPreload failed for %s, unregistering", bundleName);
+            PRINTE("PreloadManager", "PreloadApp: StartAbilityForPreload failed for %s, unregistering", bundleName);
             AcePreloadUnregister(bundleName);
             return;
         }

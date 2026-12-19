@@ -58,11 +58,13 @@ enum AmsMsgType {
     AMS_TERMINATE_APP,
     AMS_RESTART_APP,
     AMS_DUMP_ABILITY,
-    // FEAT-20260729-001: preload idle check message (dispatched by the feature
+#ifdef ENABLE_PRELOAD_APP // app preload
+    // preload idle check message (dispatched by the feature
     // timer through the samgr message loop). Name carries the feature domain
     // instead of a service abbreviation: gate rule — industry-ambiguous
     // abbreviations are not allowed in new open-source lines.
     PRELOAD_IDLE_CHECK,
+#endif // ENABLE_PRELOAD_APP
 #endif
 };
 
