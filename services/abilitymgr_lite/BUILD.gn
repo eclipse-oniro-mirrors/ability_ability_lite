@@ -110,7 +110,6 @@ lite_library("abilityms") {
       "src/client/bundlems_client.cpp",
       "src/client/wms_client.cpp",
       "src/page_ability_record.cpp",
-
       "src/task/ability_activate_task.cpp",
       "src/task/ability_attach_task.cpp",
       "src/task/ability_background_task.cpp",
