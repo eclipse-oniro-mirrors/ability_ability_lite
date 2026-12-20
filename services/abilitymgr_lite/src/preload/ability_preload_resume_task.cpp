@@ -61,30 +61,45 @@ AbilityMsStatus AbilityPreloadResumeTask::Execute()
     // 3. Clear the preload want-data marker
     SetWantData(&targetAbility->GetWant(), nullptr, 0);
 
-    // 4. Move the preloaded app's mission to top of default stack
+    // 4./5. Move the preloaded app's mission to the top of the default
+    //      stack and set the default stack as top stack.
+    MoveMissionToTop(targetAbility, topAbility);
+
+    // 6. Inactive the previous foreground record and link prev/next.
+    return HandOverForeground(targetAbility, topAbility);
+}
+
+void AbilityPreloadResumeTask::MoveMissionToTop(PageAbilityRecord *targetAbility, PageAbilityRecord *topAbility)
+{
     AbilityMissionRecord *mission = const_cast<AbilityMissionRecord *>(
         targetAbility->GetMissionRecord());
-    if (mission != nullptr) {
-        AbilityMissionStack *defaultStack = const_cast<AbilityMissionStack *>(
-            abilityMgrContext_->GetDefaultMissionStacks());
-        if (defaultStack != nullptr) {
-            defaultStack->MoveMissionRecordToTop(*mission);
-        }
-        // 5. Set default stack as top stack
-        abilityMgrContext_->SetTopMissionStacks(defaultStack);
-        // Link the missions for the exit walker when handing over between
-        // two non-launcher apps (same as GeneratePageAbility's
-        // "default jumps to default" branch). Launcher hand-over does not
-        // need it: the walker falls back to the launcher stack top.
-        if (topAbility != nullptr && !topAbility->IsLauncherAbility()) {
-            AbilityMissionRecord *topMission = const_cast<AbilityMissionRecord *>(
-                topAbility->GetMissionRecord());
-            if (topMission != nullptr && topMission != mission) {
-                mission->SetPrevMissionRecord(topMission);
-            }
+    if (mission == nullptr) {
+        return;
+    }
+    // 4. Move the preloaded app's mission to top of default stack
+    AbilityMissionStack *defaultStack = const_cast<AbilityMissionStack *>(
+        abilityMgrContext_->GetDefaultMissionStacks());
+    if (defaultStack != nullptr) {
+        defaultStack->MoveMissionRecordToTop(*mission);
+    }
+    // 5. Set default stack as top stack
+    abilityMgrContext_->SetTopMissionStacks(defaultStack);
+    // Link the missions for the exit walker when handing over between
+    // two non-launcher apps (same as GeneratePageAbility's
+    // "default jumps to default" branch). Launcher hand-over does not
+    // need it: the walker falls back to the launcher stack top.
+    if (topAbility != nullptr && !topAbility->IsLauncherAbility()) {
+        AbilityMissionRecord *topMission = const_cast<AbilityMissionRecord *>(
+            topAbility->GetMissionRecord());
+        if (topMission != nullptr && topMission != mission) {
+            mission->SetPrevMissionRecord(topMission);
         }
     }
+}
 
+AbilityMsStatus AbilityPreloadResumeTask::HandOverForeground(PageAbilityRecord *targetAbility,
+                                                              PageAbilityRecord *topAbility)
+{
     // 6. Mirror AbilityStartTask's hand-over: inactive the previous
     //    foreground record and link prev/next on success. Its INACTIVE
     //    receipt drives AbilityInactivateTask's next branch (target
@@ -101,23 +116,29 @@ AbilityMsStatus AbilityPreloadResumeTask::Execute()
         topAbility->SetNextPageAbility(targetAbility);
         targetAbility->SetPrevPageAbility(topAbility);
     } else {
-        // Rollback the stack mutations above: the INACTIVE transaction to
-        // the previous foreground record failed, so the handover will not
-        // complete. Restore the previous foreground mission and top stack
-        // so the caller's fallback (standard start path) sees the
-        // pre-resume layout — otherwise the target record is already the
-        // stack top and GeneratePageAbility returns it as "target == top",
-        // dead-ending the fallback start with "generate ability record
-        // failure".
-        auto *prevMission = const_cast<AbilityMissionRecord *>(topAbility->GetMissionRecord());
-        if (prevMission != nullptr) {
-            auto *prevStack = const_cast<AbilityMissionStack *>(prevMission->GetMissionStack());
-            if (prevStack != nullptr) {
-                prevStack->MoveMissionRecordToTop(*prevMission);
-                abilityMgrContext_->SetTopMissionStacks(prevStack);
-            }
-        }
+        RollbackStackChange(topAbility);
     }
     return status;
+}
+
+void AbilityPreloadResumeTask::RollbackStackChange(PageAbilityRecord *topAbility)
+{
+    // Rollback the stack mutations MoveMissionToTop made: the INACTIVE
+    // transaction to the previous foreground record failed, so the
+    // handover will not complete. Restore the previous foreground mission
+    // and top stack so the caller's fallback (standard start path) sees
+    // the pre-resume layout — otherwise the target record is already the
+    // stack top and GeneratePageAbility returns it as "target == top",
+    // dead-ending the fallback start with "generate ability record
+    // failure".
+    auto *prevMission = const_cast<AbilityMissionRecord *>(topAbility->GetMissionRecord());
+    if (prevMission == nullptr) {
+        return;
+    }
+    auto *prevStack = const_cast<AbilityMissionStack *>(prevMission->GetMissionStack());
+    if (prevStack != nullptr) {
+        prevStack->MoveMissionRecordToTop(*prevMission);
+        abilityMgrContext_->SetTopMissionStacks(prevStack);
+    }
 }
 }  // namespace OHOS

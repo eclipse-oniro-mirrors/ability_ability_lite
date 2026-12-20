@@ -20,6 +20,8 @@
 #include "want.h"
 
 namespace OHOS {
+class PageAbilityRecord;
+
 /**
  * brings a suspended preloaded app back to the
  * foreground: finds its ability record, drops the preload mode, activates
@@ -34,6 +36,16 @@ public:
     AbilityMsStatus Execute() override;
 
 private:
+    // Steps 4/5 of the resume flow: move the preloaded app's mission to the
+    // top of the default stack, set the default stack as top stack and link
+    // the missions for the exit walker. No-op when the record has no mission.
+    void MoveMissionToTop(PageAbilityRecord *targetAbility, PageAbilityRecord *topAbility);
+    // Step 6 of the resume flow: inactive the previous foreground record
+    // and link prev/next records on success; roll the stack mutations back
+    // when the INACTIVE transaction fails.
+    AbilityMsStatus HandOverForeground(PageAbilityRecord *targetAbility, PageAbilityRecord *topAbility);
+    void RollbackStackChange(PageAbilityRecord *topAbility);
+
     const Want *want_ { nullptr };
 };
 }  // namespace OHOS
