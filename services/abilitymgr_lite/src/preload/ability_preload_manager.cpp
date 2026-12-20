@@ -142,10 +142,10 @@ public:
         // is suspended, resume it instead of walking the standard start path.
         // The preload's own launch cannot re-enter this hook: PreloadApp goes
         // through worker_->StartAbilityForPreload, which runs the start task
-        // directly and never sends an AMS_START_ABILITY message. (The
-        // AcePreloadSetLaunching flag serves the single-process LiteOS-M
-        // variant, where both paths share one entry; on Linux it has no
-        // caller.)
+        // directly and never sends a StartAbility message to the ability
+        // manager service. (The AcePreloadSetLaunching flag serves the
+        // single-process LiteOS-M variant, where both paths share one entry;
+        // on Linux it has no caller.)
         if (!AceIsAppPreloaded(bundleName) || !AceResumePreloadedApp(bundleName)) {
             return false;
         }
