@@ -98,7 +98,7 @@ void AbilityPreloadResumeTask::MoveMissionToTop(PageAbilityRecord *targetAbility
 }
 
 AbilityMsStatus AbilityPreloadResumeTask::HandOverForeground(PageAbilityRecord *targetAbility,
-                                                              PageAbilityRecord *topAbility)
+    PageAbilityRecord *topAbility)
 {
     // 6. Mirror AbilityStartTask's hand-over: inactive the previous
     //    foreground record and link prev/next on success. Its INACTIVE
