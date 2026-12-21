@@ -15,6 +15,7 @@ import("//build/lite/config/subsystem/aafwk/config.gni")
 import("//foundation/ability/ability_lite/ability_lite.gni")
 import(
     "//foundation/bundlemanager/bundle_framework_lite/bundle_framework_lite.gni")
+import("//foundation/arkui/ace_engine_lite/ace_lite.gni")
 
 lite_library("abilityms") {
   if (ohos_kernel_type == "liteos_m") {
@@ -175,6 +176,23 @@ lite_library("abilityms") {
       "include",
       "include/task",
     ]
+
+    # app preload feature. Single switch shared with
+    # ace_engine_lite (the arg lives in its ace_lite.gni — imported above, the
+    # same pattern as the cross-repo bundle_framework_lite import). OFF means
+    # the whole feature is compiled out of the ability manager (no preload
+    # sources, no ace_preload dependency, no ENABLE_PRELOAD_APP hook lines),
+    # leaving the binary exactly on its upstream behavior.
+    if (ace_engine_lite_enable_app_preload) {
+      sources += [
+        "src/preload/ability_preload_manager.cpp",
+        "src/preload/ability_preload_resume_task.cpp",
+        "src/preload/ability_preload_start_task.cpp",
+      ]
+      deps += [ "${ace_engine_lite_path}/frameworks/preload:ace_preload" ]
+      defines += [ "ENABLE_PRELOAD_APP" ]
+      include_dirs += [ "include/preload" ]
+    }
   }
 
   cflags = []
