@@ -28,6 +28,12 @@ public:
     ~AbilityWorker();
 
     AbilityMsStatus StartAbility(const Want &want, const AbilityInfo &target, const BundleInfo &bundleInfo, pid_t uid);
+#ifdef ENABLE_PRELOAD_APP // app preload
+    // start ability in BACKGROUND for preload (not top ability)
+    AbilityMsStatus StartAbilityForPreload(const Want &want, const AbilityInfo &target, const BundleInfo &bundleInfo);
+    // resume a suspended preloaded ability (user clicked it)
+    AbilityMsStatus ResumePreloadAbility(const Want &want);
+#endif
     AbilityMsStatus AttachBundle(const AbilityThreadClient &client);
     AbilityMsStatus TerminateAbility(uint64_t token);
     AbilityMsStatus AbilityTransaction(const TransactionState &state);
