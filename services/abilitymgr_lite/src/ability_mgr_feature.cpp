@@ -130,6 +130,11 @@ void AbilityMgrFeature::OnFeatureInitialize(Feature *feature, Service *parent, I
     // Handler-owned page records call the manager during their teardown.
     (void)ApplicationFaultManager::GetInstance();
 #endif
+#ifdef ENABLE_PRELOAD_APP // app preload
+    // publish the feature identity so the preload idle
+    // timer can post PRELOAD_IDLE_CHECK requests into this feature
+    AbilityMgrHandler::GetInstance().SetFeatureIdentity(identity);
+#endif
     AbilityMgrHandler::GetInstance().Init();
 }
 
