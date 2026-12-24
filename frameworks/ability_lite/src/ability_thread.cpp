@@ -69,7 +69,9 @@ bool AbilityThread::isDisplayInited_ = false;
 AbilityThread::~AbilityThread()
 {
     ApplicationFreezeMonitor::GetInstance().Stop();
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
     ApplicationFaultClient::GetInstance().Clear(faultBindingToken_);
+#endif
     AdapterFree(identity_);
     delete abilityScheduler_;
     abilityScheduler_ = nullptr;
