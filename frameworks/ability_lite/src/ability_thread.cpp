@@ -41,11 +41,9 @@
 #include "ipc_skeleton.h"
 #include "log.h"
 #include "rpc_errno.h"
-#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
 #include "dfr/application_fault_client.h"
 #include <sys/syscall.h>
 #include <unistd.h>
-#endif
 
 namespace OHOS {
 namespace {
@@ -71,9 +69,7 @@ bool AbilityThread::isDisplayInited_ = false;
 AbilityThread::~AbilityThread()
 {
     ApplicationFreezeMonitor::GetInstance().Stop();
-#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
     ApplicationFaultClient::GetInstance().Clear(faultBindingToken_);
-#endif
     AdapterFree(identity_);
     delete abilityScheduler_;
     abilityScheduler_ = nullptr;
