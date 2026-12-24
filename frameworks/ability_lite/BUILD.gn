@@ -144,7 +144,7 @@ lite_library("ability") {
   cflags_cc = cflags
 
   if (ability_lite_enable_ohos_appexecfwk_feature_ability == true) {
-    public_deps += [ "${graphic_path}/../arkui/ui_lite" ]
+    public_deps += [ "${graphic_path}/../arkui/ui_lite:ui_lite" ]
   }
 
   if (ohos_kernel_type == "liteos_m") {
