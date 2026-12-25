@@ -238,7 +238,7 @@ bool SetStrParam(Want *want, const char *key, uint8_t keyLen, const char *value,
     if (UpdateWantData(want, newTlv)) {
         result = true;
     }
-    AdapterFree(newTlv);
+    FreeTlvStruct(newTlv);
     return result;
 }
 

@@ -35,6 +35,7 @@ constexpr int32_t QUEUE_LENGTH = 32;
 osMessageQueueId_t NativeAbilityThread::nativeQueueId_ = nullptr;
 UINT32 NativeAbilityThread::nativeTaskId_ = UINT32_MAX;
 SliteAbility *NativeAbilityThread::nativeAbility_ = nullptr;
+AbilityThread *NativeAbilityThread::dispatchingAbilityThread_= nullptr;
 
 NativeAbilityThread::NativeAbilityThread() = default;
 
@@ -152,6 +153,14 @@ void NativeAbilityThread::Reset()
     nativeAbility_ = nullptr;
 }
 
+const AbilityThread *NativeAbilityThread::GetCallingAbilityThread()
+{
+    if (LOS_CurTaskIDGet() != nativeTaskId_) {
+        return nullptr;
+    }
+    return dispatchingAbilityThread_;
+}
+
 void NativeAbilityThread::NativeAppTaskHandler(UINT32 uwArg)
 {
     auto messageQueueId = reinterpret_cast<osMessageQueueId_t>(uwArg);
@@ -175,6 +184,7 @@ void NativeAbilityThread::NativeAppTaskHandler(UINT32 uwArg)
             abilityThread = defaultAbilityThread;
         }
         LP_TaskBegin();
+        dispatchingAbilityThread_ = abilityThread;
         switch (innerMsg.msgId) {
             case SliteAbilityMsgId::CREATE:
                 defaultAbilityThread = abilityThread;
@@ -203,6 +213,7 @@ void NativeAbilityThread::NativeAppTaskHandler(UINT32 uwArg)
                 }
                 break;
         }
+        dispatchingAbilityThread_ = nullptr;
         LP_TaskEnd();
     }
 }

@@ -39,12 +39,19 @@ public:
 
     const std::string& GetDataPath() const;
 
+    const std::string& GetModuleName() const;
+
+    static const std::string *SetLoadingModule(const std::string *moduleName);
+
+    static const std::string *GetLoadingModule();
+
 private:
     AbilityEnvImpl() = default;
 
     std::string bundleName_;
     std::string srcPath_;
     std::string dataPath_;
+    std::string moduleName_;
 };
 }  // namespace OHOS
 #endif  // OHOS_ABILITY_ENV_IMPL_H

@@ -14,6 +14,7 @@
  */
 
 #include <cstring>
+#include <string.h>
 #include "abilityms_log.h"
 #include "ability_errors.h"
 #include "ability_list.h"
@@ -96,6 +97,24 @@ AbilityRecord *AbilityList::GetByTaskId(uint32_t taskId) const
         }
     }
     return nullptr;
+}
+
+char *AbilityList::GetBundleNameByTaskId(uint32_t taskId, const AbilityThread *caller) const
+{
+    AbilityLockGuard locker(abilityListMutex_);
+    const char *bundleName = nullptr;
+    for (auto node = abilityList_.Begin(); node != abilityList_.End(); node = node->next_) {
+        const AbilityRecord *record = node->value_;
+        if (record == nullptr || record->taskId != taskId || record->appName == nullptr ||
+            (caller != nullptr && caller != record->abilityThread)) {
+            continue;
+        }
+        if (bundleName != nullptr && strcmp(bundleName, record->appName) != 0) {
+            return nullptr;
+        }
+        bundleName = record->appName;
+    }
+    return bundleName == nullptr ? nullptr : strdup(bundleName);
 }
 
 void AbilityList::Erase(uint16_t token)

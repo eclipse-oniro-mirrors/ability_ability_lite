@@ -73,6 +73,7 @@ public:
     int32_t SchedulerLifecycleDone(uint64_t token, int32_t state);
 
     ElementName *GetTopAbility();
+    char *GetCallingBundleName() const;
 
     MissionInfoList *GetMissionInfos(uint32_t maxNum) const;
 

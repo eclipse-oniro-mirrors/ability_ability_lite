@@ -146,6 +146,7 @@ uint8_t BMSHelper::QueryAbilitySvcInfo(const Want *want, AbilitySvcInfo *svcInfo
     }
     svcInfo->bundleName = OHOS::Utils::Strdup(abilityInfo.bundleName);
     svcInfo->path = OHOS::Utils::Strdup(abilityInfo.srcPath);
+    // fallback: check BundleInfo.isNativeApp when RegisterBundleNames not called
     svcInfo->isNativeApp = false;
     BundleInfo bundleInfo;
     memset_s(&bundleInfo, sizeof(BundleInfo), 0, sizeof(BundleInfo));

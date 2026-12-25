@@ -16,21 +16,31 @@
 #ifndef OH_WANT_CAPI_INTERNAL_H
 #define OH_WANT_CAPI_INTERNAL_H
 
-#include <element_name.h>
+#include "oh_want.h"
+#include <map>
+#include <string>
 #include <want.h>
 
-struct OH_Want {
-    ::Want *ownedWant;
-    ElementName *ownedElement;
-    ::Want *internalWant;
+// Lite callers may reuse their buffers immediately after setting the target.
+struct LiteWantElement {
+    std::string bundleName;
+    std::string moduleName;
+    std::string abilityName;
+
+    LiteWantElement &operator=(const AbilityBase_Element &element)
+    {
+        bundleName = element.bundleName ? element.bundleName : "";
+        moduleName = element.moduleName ? element.moduleName : "";
+        abilityName = element.abilityName ? element.abilityName : "";
+        return *this;
+    }
 };
 
-inline const ::Want *GetWantForQuery(const OH_Want *want)
-{
-    if (want == nullptr) {
-        return nullptr;
-    }
-    return (want->internalWant != nullptr) ? want->internalWant : want->ownedWant;
-}
+struct AbilityBase_Want {
+    LiteWantElement element;
+    std::map<std::string, std::string> params;
+};
+
+bool BuildLiteWant(const AbilityBase_Want &source, ::Want &target);
 
 #endif /* OH_WANT_CAPI_INTERNAL_H */

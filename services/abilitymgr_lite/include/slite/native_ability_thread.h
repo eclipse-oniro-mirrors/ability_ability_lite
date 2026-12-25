@@ -37,10 +37,12 @@ public:
     static void Reset();
 
     static void NativeAppTaskHandler(UINT32 uwArg);
+    static const AbilityThread *GetCallingAbilityThread();
 private:
     static osMessageQueueId_t nativeQueueId_;
     static UINT32 nativeTaskId_;
     static SliteAbility *nativeAbility_;
+    static AbilityThread *dispatchingAbilityThread_;
 };
 }
 }

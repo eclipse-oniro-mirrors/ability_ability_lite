@@ -33,6 +33,7 @@
 #endif
 #include "js_ability_thread.h"
 #include "los_task.h"
+#include "native_ability_thread.h"
 #ifdef OHOS_DMS_ENABLED
 #include "samgr_lite.h"
 #endif
@@ -48,6 +49,11 @@ constexpr int32_t QUEUE_LENGTH = 32;
 constexpr int32_t APP_TASK_PRI = 25;
 
 AbilityRecordManager::AbilityRecordManager() = default;
+
+char *AbilityRecordManager::GetCallingBundleName() const
+{
+    return abilityList_.GetBundleNameByTaskId(LOS_CurTaskIDGet(), NativeAbilityThread::GetCallingAbilityThread());
+}
 
 AbilityRecordManager::~AbilityRecordManager()
 {
@@ -1283,4 +1289,9 @@ ElementName *GetTopAbility()
 {
     return OHOS::AbilitySlite::AbilityRecordManager::GetInstance().GetTopAbility();
 }
+}
+
+extern "C" char *GetSliteCallingBundleName(void)
+{
+    return OHOS::AbilitySlite::AbilityRecordManager::GetInstance().GetCallingBundleName();
 }

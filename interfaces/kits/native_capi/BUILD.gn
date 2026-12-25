@@ -12,14 +12,13 @@
 # limitations under the License.
 
 import("//build/lite/config/component/lite_component.gni")
+import("//build/lite/config/subsystem/aafwk/config.gni")
 import("//foundation/ability/ability_lite/ability_lite.gni")
-
-aafwk_lite_path = "//foundation/ability/ability_lite"
 
 config("ohability_capi_config") {
   include_dirs = [
     "//interface/sdk_c/AbilityKit/ability_lite",
-    "//interface/sdk_c_lite/Kernel/runtime_lite",
+    "//interface/sdk_c/Kernel/runtime_lite",
     "$aafwk_lite_path/interfaces/kits/ability_lite",
     "$aafwk_lite_path/interfaces/kits/ability_lite/slite",
     "$aafwk_lite_path/interfaces/kits/want_lite",
@@ -42,28 +41,36 @@ config("ohability_capi_config") {
   ]
 }
 
-lite_library("ohability_lite") {
-  target_type = "shared_library"
-  include_dirs = [ "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite" ]
-  sources = [
-    "oh_ability_capi.cpp",
-    "oh_want_capi.cpp",
-    "ui_ability_init.cpp",
-  ]
-  public_configs = [ ":ohability_capi_config" ]
-  deps = [
-    "$aafwk_lite_path/frameworks/ability_lite:aafwk_abilitykit_lite",
-    "$aafwk_lite_path/frameworks/want_lite:want",
-    "//foundation/graphic/graphic_utils_lite:utils_lite",
-    "//foundation/graphic/surface_lite",
-  ]
-  defines = [
-    "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER",
-    "ABILITY_WINDOW_SUPPORT",
-  ]
-  ldflags = [ "-lstdc++" ]
+# Small uses a shared library. Both platforms expose four lifecycle callbacks.
+if (ohos_kernel_type == "liteos_m") {
+  group("ohability_lite") {
+    public_deps = [ ":slite_ability_lite" ]
+  }
+} else {
+  lite_library("ohability_lite") {
+    target_type = "shared_library"
+    include_dirs = [ "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite" ]
+    sources = [
+      "oh_ability_capi.cpp",
+      "oh_want_capi.cpp",
+      "ui_ability_init.cpp",
+    ]
+    public_configs = [ ":ohability_capi_config" ]
+    deps = [
+      "$aafwk_lite_path/frameworks/ability_lite:aafwk_abilitykit_lite",
+      "$aafwk_lite_path/frameworks/want_lite:want",
+      "//foundation/graphic/graphic_utils_lite:utils_lite",
+      "//foundation/graphic/surface_lite",
+    ]
+    defines = [ "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER" ]
+    if (ability_lite_enable_ohos_appexecfwk_feature_ability) {
+      defines += [ "ABILITY_WINDOW_SUPPORT" ]
+    }
+    ldflags = [ "-lstdc++" ]
+  }
 }
 
+# Mini system (liteos_m): static library with 4-state SliteAbility lifecycle
 lite_library("slite_ability_lite") {
   target_type = "static_library"
   sources = [
@@ -75,9 +82,14 @@ lite_library("slite_ability_lite") {
   deps = [
     "$aafwk_lite_path/frameworks/want_lite:want",
     "$aafwk_lite_path/services/abilitymgr_lite:abilityms",
+    "$appexecfwk_lite_path/frameworks/bundle_lite:bundle",
+    "$appexecfwk_lite_path/services/bundlemgr_lite:bundlems",
   ]
   include_dirs = [
     "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite/slite",
+    "$aafwk_lite_path/interfaces/inner_api/abilitymgr_lite",
+    "$appexecfwk_lite_path/interfaces/inner_api/bundlemgr_lite",
     "//third_party/cmsis/CMSIS/RTOS2/Include",
+    "//commonlibrary/utils_lite/memory/include",
   ]
 }
