@@ -33,8 +33,7 @@ static int Notify(IOwner owner, int code, IpcIo *reply)
         return EC_INVALID;
     }
     int64_t *result = reinterpret_cast<int64_t *>(owner);
-    ReadInt64(reply, result);
-    return EC_SUCCESS;
+    return code == EC_SUCCESS && ReadInt64(reply, result) ? EC_SUCCESS : EC_INVALID;
 }
 
 AbilityMsStatus AppSpawnClient::Initialize()
@@ -71,21 +70,28 @@ AbilityMsStatus AppSpawnClient::CallingInnerSpawnProcess(char *spawnMessage, App
 
     IpcIo request;
     char data[MAX_IO_SIZE];
-    IpcIoInit(&request, data, MAX_IO_SIZE, 0);
-    WriteString(&request, spawnMessage);
-    pid_t pid = -1;
-    int result = spawnClient_->Invoke(spawnClient_, ID_CALL_CREATE_SERVICE, &request, &pid, Notify);
+    int64_t pid = -1;
+    int result = EC_FAILURE;
     int retry = 0;
-    while (result != EC_SUCCESS && retry < RETRY_TIMES_MAX) {
-        ++retry;
-        PRINTI("AppManager", "invoke fail: %{public}d, retry times: %{public}d", result, retry);
-        usleep(SLEEP_TIMES); // sleep 200ms if invoke fail.
+    while (result != EC_SUCCESS) {
+        if (retry >= RETRY_TIMES_MAX) {
+            break;
+        }
+        IpcIoInit(&request, data, MAX_IO_SIZE, 0);
+        WriteString(&request, spawnMessage);
+        pid = -1;
         result = spawnClient_->Invoke(spawnClient_, ID_CALL_CREATE_SERVICE, &request, &pid, Notify);
+        if (result != EC_SUCCESS) {
+            ++retry;
+            PRINTI("AppManager", "invoke fail: %{public}d, retry times: %{public}d", result, retry);
+            usleep(SLEEP_TIMES); // sleep 200ms if invoke fail.
+        }
     }
-    if (result != EC_SUCCESS) {
+    cJSON_free(spawnMessage);
+    if (result != EC_SUCCESS || pid <= 0 || pid > INT32_MAX) {
         return AbilityMsStatus::ProcessStatus("spawn process fail");
     }
-    appRecord.SetPid(pid);
+    appRecord.SetPid(static_cast<pid_t>(pid));
     return AbilityMsStatus::Ok();
 }
 

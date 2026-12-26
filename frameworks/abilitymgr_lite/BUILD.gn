@@ -65,6 +65,17 @@ lite_library("abilitymanager") {
 
     defines = [ "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER" ]
 
+    if (ability_lite_application_fault_enable) {
+      sources += [
+        "//foundation/ability/ability_lite/interfaces/inner_api/abilitymgr_lite/dfr/application_fault_notification.cpp",
+        "src/dfr/application_fault_client.cpp",
+      ]
+      defines += [
+        "SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE",
+        "APPLICATION_JAVASCRIPT_ERROR_ENABLE",
+      ]
+    }
+
     include_dirs = [
       "${aafwk_lite_path}/services/abilitymgr_lite/include",
       "${aafwk_lite_path}/services/abilitymgr_lite/include/util",

@@ -23,6 +23,8 @@
 #include "ability_service_interface.h"
 #include "ipc_skeleton.h"
 #include "want_utils.h"
+#include "ability_info.h"
+#include "dfr/application_freeze_monitor.h"
 
 namespace OHOS {
 const int MAX_MODULE_SIZE = 16;
@@ -140,6 +142,9 @@ void AbilityScheduler::PerformAppInit(const AppInfo &appInfo)
 
 void AbilityScheduler::PerformTransactAbilityState(const Want &want, int state, uint64_t token, int abilityType)
 {
+    if (abilityType != AbilityType::SERVICE) {
+        ApplicationFreezeMonitor::GetInstance().BeginLifecycle();
+    }
     auto task = [this, want, state, token, abilityType] {
         scheduler_.PerformTransactAbilityState(want, state, token, abilityType);
         ClearWant(const_cast<Want *>(&want));

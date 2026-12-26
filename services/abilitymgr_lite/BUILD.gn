@@ -17,6 +17,16 @@ import(
     "//foundation/bundlemanager/bundle_framework_lite/bundle_framework_lite.gni")
 import("//foundation/arkui/ace_engine_lite/ace_lite.gni")
 
+_monitor_spawn = false
+if (ohos_kernel_type == "linux" &&
+    path_exists("//base/hiviewdfx/hicollie/lite/hicollie_lite.gni")) {
+  import("//base/hiviewdfx/hicollie/lite/hicollie_lite.gni")
+  _monitor_spawn = hicollie_lite_sysfreeze_enabled
+}
+if (ability_lite_application_fault_enable && ability_lite_hisysevent_enable) {
+  import("//base/hiviewdfx/faultloggerd/faultloggerd.gni")
+}
+
 lite_library("abilityms") {
   if (ohos_kernel_type == "liteos_m") {
     target_type = "static_library"
@@ -65,7 +75,7 @@ lite_library("abilityms") {
     }
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
       "${ace_engine_lite_path}/frameworks:ace_lite",
       "${hilog_lite_path}/frameworks/featured:hilog_static",
     ]
@@ -130,13 +140,64 @@ lite_library("abilityms") {
     ]
 
     deps = [
-      "${ability_lite_samgr_lite_path}/samgr:samgr",
+      "${ability_lite_samgr_lite_path}/samgr",
       "${appexecfwk_lite_path}/frameworks/bundle_lite:bundle",
       "${communication_path}/ipc/interfaces/innerkits/c/ipc:ipc_single",
       "${hilog_lite_path}/frameworks/featured:hilog_shared",
     ]
 
     defines = [ "OHOS_APPEXECFWK_BMS_BUNDLEMANAGER" ]
+
+    if (ability_lite_application_fault_enable ||
+        (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable)) {
+      sources += [ "dfr/application_fault_manager.cpp" ]
+    }
+
+    if (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable) {
+      defines += [ "HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE" ]
+    }
+
+    if (_monitor_spawn) {
+      sources += [ "dfr/appspawn_timeout.cpp" ]
+      defines += [ "ABILITY_LITE_SPAWN_TIMEOUT_ENABLE" ]
+    }
+    if (_monitor_spawn ||
+        (ohos_kernel_type == "linux" && ability_lite_kernel_heartbeat_enable)) {
+      deps += [ "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite" ]
+    }
+
+    if (ability_lite_application_fault_enable) {
+      assert(ohos_kernel_type == "linux",
+             "Service-owned process context currently requires Linux procfs")
+      sources += [
+        "//foundation/ability/ability_lite/interfaces/inner_api/abilitymgr_lite/dfr/application_fault_notification.cpp",
+        "dfr/application_fault_file_writer.cpp",
+        "dfr/application_fault_report_writer.cpp",
+        "dfr/freeze_report_cache.cpp",
+        "dfr/application_process_context.cpp",
+      ]
+      defines += [
+        "SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE",
+        "APPLICATION_JAVASCRIPT_ERROR_ENABLE",
+        "APPLICATION_THREAD_FREEZE_WARNING_MS=$ability_lite_thread_freeze_warning_ms",
+        "APPLICATION_THREAD_FREEZE_MAX_ACTIONABLE_LAG_MS=$ability_lite_thread_freeze_max_actionable_lag_ms",
+        "APPLICATION_THREAD_FREEZE_TIMEOUT_MS=$ability_lite_thread_freeze_timeout_ms",
+        "APPLICATION_LIFECYCLE_WARNING_MS=$ability_lite_lifecycle_warning_ms",
+        "APPLICATION_LIFECYCLE_TIMEOUT_MS=$ability_lite_lifecycle_timeout_ms",
+      ]
+      deps += [
+        "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client:libfaultloggerd",
+        "//base/hiviewdfx/hicollie/frameworks/lite:hicollie_lite_fault_reporter",
+      ]
+      if (ability_lite_hisysevent_enable) {
+        defines += [
+          "APPLICATION_FAULT_HISYSEVENT_ENABLE",
+          "FAULTLOGGERD_SMALL_BROKER_UID=$faultloggerd_report_broker_service_uid",
+        ]
+        sources += [ "dfr/application_fault_event_reporter.cpp" ]
+        deps += [ "//base/hiviewdfx/hisysevent/interfaces/native/innerkits/hisysevent/small:hisysevent_small" ]
+      }
+    }
 
     if (defined(ability_lite_config_ohos_aafwk_ams_task_size) &&
         ability_lite_config_ohos_aafwk_ams_task_size > 0) {
@@ -176,6 +237,17 @@ lite_library("abilityms") {
       "include",
       "include/task",
     ]
+    # dfr/application_fault_manager.h is included unconditionally by the app
+    # records; without feature macros the header degrades to inline no-ops, so
+    # keep its directory on the include path in every product config.
+    include_dirs += [ "." ]
+    if (ability_lite_application_fault_enable &&
+        ohos_kernel_type == "linux") {
+      include_dirs += [
+        "//base/hiviewdfx/faultloggerd/interfaces/common",
+        "//base/hiviewdfx/faultloggerd/interfaces/innerkits/faultloggerd_client/include",
+      ]
+    }
 
     # app preload feature. Single switch shared with
     # ace_engine_lite (the arg lives in its ace_lite.gni — imported above, the

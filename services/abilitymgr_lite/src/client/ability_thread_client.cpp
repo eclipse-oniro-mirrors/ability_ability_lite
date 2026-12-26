@@ -30,6 +30,7 @@
 #include "util/abilityms_helper.h"
 #include "utils.h"
 #include "want_utils.h"
+#include "dfr/application_fault_manager.h"
 
 namespace OHOS {
 const int MAX_MODULE_SIZE = 16;
@@ -41,6 +42,9 @@ AbilityThreadClient::AbilityThreadClient(uint64_t token, pid_t pid, const SvcIde
 AbilityThreadClient::AbilityThreadClient(const AbilityThreadClient &client)
     : token_(client.token_), pid_(client.pid_), svcIdentity_(client.svcIdentity_), deathHandler_(client.deathHandler_)
 {
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || defined(APPLICATION_PROCESS_IDENTITY_ENABLE)
+    callerUid_ = client.callerUid_;
+#endif
 }
 
 AbilityThreadClient::~AbilityThreadClient()
@@ -100,9 +104,15 @@ AbilityMsStatus AbilityThreadClient::AbilityTransaction(const TransactionState &
     MessageOption option;
     MessageOptionInit(&option);
     option.flags = TF_OP_ASYNC;
+    if (abilityType != AbilityType::SERVICE) {
+        (void)ApplicationFaultManager::GetInstance().BeginLifecycle(token_, state.token);
+    }
     int32_t ret = SendRequest(svcIdentity_, SCHEDULER_ABILITY_LIFECYCLE, &req,
         nullptr, option, nullptr);
     if (ret != ERR_NONE) {
+        if (abilityType != AbilityType::SERVICE) {
+            ApplicationFaultManager::GetInstance().CompleteLifecycle(token_, state.token, -1);
+        }
         return AbilityMsStatus::AppTransanctStatus("lifecycle ipc error");
     }
     return AbilityMsStatus::Ok();

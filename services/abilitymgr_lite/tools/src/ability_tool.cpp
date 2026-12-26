@@ -218,12 +218,12 @@ bool AbilityTool::Dump(IClientProxy *proxy)
     }
     ClearWant(want);
     delete want;
-    if (proxy->Invoke(proxy, DUMP_ABILITY, &req, nullptr, nullptr) != EC_SUCCESS) {
-        printf("dumpAbility failed\n");
-        return false;
-    }
     if (sem_init(&g_sem, 0, 0)) {
         printf("sem_init failed\n");
+        return false;
+    }
+    if (proxy->Invoke(proxy, DUMP_ABILITY, &req, nullptr, nullptr) != EC_SUCCESS) {
+        printf("dumpAbility failed\n");
         return false;
     }
     printf("wait for callback\n");
@@ -256,15 +256,19 @@ int32_t AbilityTool::AaCallback(uint32_t code, IpcIo *data, IpcIo *reply, Messag
         case SCHEDULER_DUMP_ABILITY: {
             size_t len = 0;
             char *result = reinterpret_cast<char *>(ReadString(data, &len));
+            if (result == nullptr) {
+                printf("read dump ability info failed\n");
+                break;
+            }
             printf("dump ability info:\n");
             if (!abilityTool->dumpAll_) {
                 printf("[%s][%s]\n", abilityTool->elementName_.bundleName, abilityTool->elementName_.abilityName);
             }
             printf("{\n");
-            for (int i = 0; i <= (len - 1) / MAX_BUFFER_SIZE_PER; i++) {
-                int start = MAX_BUFFER_SIZE_PER * i;
+            for (size_t start = 0; start < len;) {
                 int size = (len - start) < MAX_BUFFER_SIZE_PER ? (len - start) : MAX_BUFFER_SIZE_PER;
                 printf("%-.*s", size, result + start);
+                start += size;
             }
             printf("}\n");
             break;

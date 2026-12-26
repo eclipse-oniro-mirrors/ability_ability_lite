@@ -23,3 +23,25 @@ ability_lite_samgr_lite_path = "//foundation/systemabilitymgr/samgr_lite"
 kv_store_path = "//foundation/distributeddatamgr/kv_store"
 communication_path = "//foundation/communication"
 dmsfwk_lite_path = "//foundation/ability/dmsfwk_lite"
+
+declare_args() {
+  # Application thread/lifecycle freeze and JavaScript error reporting.
+  ability_lite_application_fault_enable = false
+
+  # Core process kernel hungtask heartbeat registration from abilitymgr_lite.
+  ability_lite_kernel_heartbeat_enable = false
+
+  # HiSysEvent delivery enablement for AppFreeze, its warning and JavaScript errors.
+  ability_lite_hisysevent_enable = false
+}
+
+ability_lite_thread_freeze_warning_ms = 3000
+ability_lite_thread_freeze_timeout_ms = 6000
+ability_lite_lifecycle_warning_ms = 5000
+ability_lite_lifecycle_timeout_ms = 10000
+ability_lite_thread_freeze_max_actionable_lag_ms = 1500
+
+if (ability_lite_application_fault_enable) {
+  assert(ohos_kernel_type == "linux",
+         "notifyAppFault currently requires Linux process identity support")
+}

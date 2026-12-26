@@ -14,6 +14,7 @@
  */
 
 #include "app_record.h"
+#include <ctime>
 
 #include "adapter.h"
 #include "bundle_info_utils.h"
@@ -21,6 +22,8 @@
 #include "pms.h"
 #include "securec.h"
 #include "utils.h"
+#include "util/abilityms_log.h"
+#include "dfr/application_fault_manager.h"
 
 namespace OHOS {
 AppRecord::AppRecord(const BundleInfo &bundleInfo, uint64_t identityId)
@@ -31,6 +34,7 @@ AppRecord::AppRecord(const BundleInfo &bundleInfo, uint64_t identityId)
 
 AppRecord::~AppRecord()
 {
+    ApplicationFaultManager::GetInstance().Unbind(identityId_);
     ClearBundleInfo(&bundleInfo_);
     delete abilityThreadClient_;
 }
@@ -83,8 +87,32 @@ AbilityMsStatus AppRecord::QueryAppCapability(const char *bundleName, uint32_t *
 
 AbilityMsStatus AppRecord::SetAbilityThreadClient(const AbilityThreadClient &client)
 {
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    bool invalid = abilityThreadClient_ != nullptr || client.GetToken() != identityId_ ||
+        client.GetPid() != pid_ || client.GetCallerUid() != static_cast<uid_t>(bundleInfo_.uid);
+    if (invalid) {
+        return AbilityMsStatus::AppTransanctStatus("invalid or duplicate application PID/UID attach");
+    }
+#endif
     abilityThreadClient_ = new AbilityThreadClient(client);
-    return abilityThreadClient_->Initialize(bundleInfo_.bundleName);
+    AbilityMsStatus status = abilityThreadClient_->Initialize(bundleInfo_.bundleName);
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    if (status.IsOk()) {
+        if (!ApplicationFaultManager::GetInstance().Bind(identityId_, pid_, bundleInfo_.uid,
+            bundleInfo_.bundleName, bundleInfo_.versionName, bundleInfo_.versionCode, bundleInfo_.isSystemApp)) {
+            PRINTW("AppRecord", "Application fault binding unavailable pid=%{public}d", pid_);
+        }
+        timespec boundAt {};
+        clock_gettime(CLOCK_MONOTONIC, &boundAt);
+        PRINTI("AppRecord", "AF_ATTACH_BOUND pid=%{public}d main=%{public}d uid=%{public}d mono=%{public}llu",
+            pid_, pid_, bundleInfo_.uid,
+            static_cast<unsigned long long>(boundAt.tv_sec) * 1000000000ULL + boundAt.tv_nsec);
+    } else {
+        delete abilityThreadClient_;
+        abilityThreadClient_ = nullptr;
+    }
+#endif
+    return status;
 }
 
 AbilityMsStatus AppRecord::AbilityTransaction(const TransactionState &state,

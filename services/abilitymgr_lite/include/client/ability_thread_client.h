@@ -42,6 +42,10 @@ public:
     AbilityMsStatus Initialize(const char *bundleName);
     uint64_t GetToken() const;
     pid_t GetPid() const;
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || defined(APPLICATION_PROCESS_IDENTITY_ENABLE)
+    void SetCallerUid(uid_t callerUid) { callerUid_ = callerUid; }
+    uid_t GetCallerUid() const { return callerUid_; }
+#endif
     const SvcIdentity &GetSvcIdentity() const;
     AbilityMsStatus AbilityTransaction(const TransactionState &state, const Want &want, AbilityType abilityType) const;
     AbilityMsStatus AppInitTransaction(const BundleInfo &bundleInfo);
@@ -59,6 +63,9 @@ private:
     const SvcIdentity svcIdentity_;
     const OnRemoteDead deathHandler_;
     static const int MAX_OBJECTS = 2;
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || defined(APPLICATION_PROCESS_IDENTITY_ENABLE)
+    uid_t callerUid_ = static_cast<uid_t>(-1);
+#endif
 };
 } // namespace OHOS
 #endif // OHOS_ABILITY_THREAD_CLIENT_H

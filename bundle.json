@@ -18,7 +18,10 @@
             "ability_lite_enable_ohos_aafwk_multi_tasks_feature",
             "ability_lite_config_ohos_aafwk_ams_task_size",
             "ability_lite_config_ohos_aafwk_aafwk_lite_task_stack_size",
-            "ability_lite_config_ohos_aafwk_ability_list_capacity"
+            "ability_lite_config_ohos_aafwk_ability_list_capacity",
+            "ability_lite_application_fault_enable",
+            "ability_lite_kernel_heartbeat_enable",
+            "ability_lite_hisysevent_enable"
         ],
         "adapted_system_type": [
             "mini",

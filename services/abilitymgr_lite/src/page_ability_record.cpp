@@ -24,6 +24,7 @@
 #include "securec.h"
 #include "token_generate.h"
 #include "util/abilityms_helper.h"
+#include "dfr/application_fault_manager.h"
 
 namespace OHOS {
 
@@ -49,6 +50,9 @@ PageAbilityRecord::PageAbilityRecord(const AbilityInfo &abilityInfo, const Want 
 
 PageAbilityRecord::~PageAbilityRecord()
 {
+    if (appRecord_ != nullptr && abilityInfo_.abilityType != AbilityType::SERVICE) {
+        ApplicationFaultManager::GetInstance().RemoveAbility(appRecord_->GetIdentityId(), token_);
+    }
     if (appRecord_ != nullptr) {
         appRecord_->ClearPendingAbility(this);
         appRecord_ = nullptr;
@@ -158,6 +162,9 @@ uint64_t PageAbilityRecord::GetToken() const
 void PageAbilityRecord::SetCurrentState(State state)
 {
     currentState_ = state;
+    if (appRecord_ != nullptr && abilityInfo_.abilityType != AbilityType::SERVICE) {
+        ApplicationFaultManager::GetInstance().CompleteLifecycle(appRecord_->GetIdentityId(), token_, state);
+    }
 }
 
 State PageAbilityRecord::GetCurrentState() const

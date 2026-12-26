@@ -14,12 +14,20 @@
  */
 
 #include "ability_mgr_feature.h"
-
+#if defined(APPLICATION_FAULT_NOTIFICATION_ENABLE) || defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || \
+    defined(HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE)
+#include "dfr/application_fault_manager.h"
+#include "dfr/application_fault_notification.h"
+#endif
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+#include "dfr/application_fault_parcel.h"
+#endif
 #include "ability_callback_utils.h"
 #include "ability_connect_trans_param.h"
+#include "ability_message_id.h"
+
 #include "ability_errors.h"
 #include "ability_info.h"
-#include "ability_message_id.h"
 #include "ability_mgr_handler.h"
 #include "ability_service_interface.h"
 #include "adapter.h"
@@ -31,7 +39,6 @@
 #include "util/abilityms_helper.h"
 #include "utils.h"
 #include "want_utils.h"
-
 namespace OHOS {
 SvcIdentity AbilityMgrFeature::svc_ = {0};
 IDmsListener* AbilityMgrFeature::myCallback_ = nullptr;
@@ -91,6 +98,18 @@ int32 AbilityMgrFeature::Invoke(IServerProxy *iProxy, int funcId, void *origin, 
     if (req == nullptr) {
         return EC_INVALID;
     }
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    if (funcId == static_cast<int>(ApplicationFaultNotification::COMMAND)) {
+        if (reply == nullptr) {
+            return EC_INVALID;
+        }
+        const auto result = ApplicationFaultManager::GetInstance().Handle(req, GetCallingPid(), GetCallingUid());
+        if (!ApplicationFaultNotification::WriteResponse(reply, result)) {
+            return EC_FAILURE;
+        }
+        return EC_SUCCESS;
+    }
+#endif
     if (funcId >= START_ABILITY && funcId < INNER_BEGIN) {
         return invokeFuncList[funcId](origin, req);
     }
@@ -107,6 +126,10 @@ void AbilityMgrFeature::OnFeatureInitialize(Feature *feature, Service *parent, I
 {
     CHECK_NULLPTR_RETURN(feature, "AbilityMgrFeature", "initialize fail");
     (static_cast<AbilityMgrFeature *>(feature))->identity_ = identity;
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) || defined(HICOLLIE_LITE_KERNEL_HEARTBEAT_ENABLE)
+    // Handler-owned page records call the manager during their teardown.
+    (void)ApplicationFaultManager::GetInstance();
+#endif
 #ifdef ENABLE_PRELOAD_APP // app preload
     // publish the feature identity so the preload idle
     // timer can post PRELOAD_IDLE_CHECK requests into this feature
@@ -329,14 +352,23 @@ int32 AbilityMgrFeature::AttachBundleInvoke(const void *origin, IpcIo *req)
     uint64_t token = 0;
     ReadUint64(req, &token);
     SvcIdentity svc;
-    bool ret = ReadRemoteObject(req, &svc);
-    if (!ret) {
+    if (!ReadRemoteObject(req, &svc)) {
         return EC_INVALID;
     }
 
 #ifdef __LINUX__
     uint64_t readData = 0;
-    ReadUint64(req, &readData);
+    if (!ReadUint64(req, &readData)) {
+        return EC_INVALID;
+    }
+#ifdef SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE
+    pid_t callerPid = GetCallingPid();
+    uid_t callerUid = GetCallingUid();
+    if (token == 0 || callerPid <= 0 || callerUid < 0 || readData != static_cast<uint64_t>(callerPid) ||
+        req->bufferLeft != 0 || req->offsetsLeft != 0) {
+        return EC_INVALID;
+    }
+#endif
     pid_t callingPid = static_cast<pid_t>(readData);
 #else
     pid_t callingPid = GetCallingPid();
@@ -347,6 +379,9 @@ int32 AbilityMgrFeature::AttachBundleInvoke(const void *origin, IpcIo *req)
     }
 
     auto client = new AbilityThreadClient(token, callingPid, svc, &AbilityMgrFeature::AppDeathNotify);
+#if defined(SMALL_DIAGNOSTICS_APPLICATION_FAULT_ENABLE) && defined(__LINUX__)
+    client->SetCallerUid(callerUid);
+#endif
     Request request = {
         .msgId = AMS_ATTACH_BUNDLE,
         .len = 0,
