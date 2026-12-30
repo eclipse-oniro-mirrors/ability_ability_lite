@@ -61,6 +61,9 @@ int ForceStopBundle(uint64_t token);
  */
 ElementName *GetTopAbility();
 
+/* The caller releases the returned bundle name with free(). */
+char *GetSliteCallingBundleName(void);
+
 /**
  * @brief Force stop an ability based on the specified bundleName information.
  *

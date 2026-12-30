@@ -17,12 +17,14 @@
 
 namespace OHOS {
 constexpr static char PATH_SEPARATOR[] = "/";
+static thread_local const std::string *g_loadingModule = nullptr;
 
 void AbilityEnvImpl::SetAppInfo(const AppInfo& appInfo)
 {
     bundleName_ = appInfo.bundleName;
     dataPath_ = appInfo.dataPath;
     srcPath_ = appInfo.srcPath;
+    moduleName_ = appInfo.moduleNames.size() == 1 ? appInfo.moduleNames.front() : "";
     if (!appInfo.isNativeApp && !appInfo.moduleNames.empty()) {
         std::string moduleName = appInfo.moduleNames.front();
         srcPath_ += PATH_SEPARATOR + moduleName;
@@ -42,5 +44,21 @@ const std::string& AbilityEnvImpl::GetSrcPath() const
 const std::string& AbilityEnvImpl::GetDataPath() const
 {
     return dataPath_;
+}
+const std::string& AbilityEnvImpl::GetModuleName() const
+{
+    return moduleName_;
+}
+
+const std::string *AbilityEnvImpl::SetLoadingModule(const std::string *moduleName)
+{
+    const std::string *previousModule = g_loadingModule;
+    g_loadingModule = moduleName;
+    return previousModule;
+}
+
+const std::string *AbilityEnvImpl::GetLoadingModule()
+{
+    return g_loadingModule;
 }
 }  // namespace OHOS

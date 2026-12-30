@@ -16,111 +16,131 @@
 #include "oh_ability.h"
 #include "oh_want.h"
 #include "oh_want_internal.h"
-#include "oh_ability_sys.h"
+#include "ability_resource_context.h"
 
 #include <ability.h>
 #include <ability_context.h>
 #include <ability_loader.h>
+#include "ability_main.h"
 #ifdef ABILITY_WINDOW_SUPPORT
-#include <ability_slice.h>
 #include <ability_slice_manager.h>
 #include <ability_window.h>
 #include <common/screen.h>
 #include <components/root_view.h>
 #endif
 #include <ability_manager.h>
-#include <ability_connection.h>
 #include <element_name.h>
 #include <want.h>
 #include <ability_env.h>
+#include <ability_env_impl.h>
 
-#include <cstring>
-#include <map>
-#include <memory>
+#include <atomic>
 #include <mutex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <new>
 #include <string>
 
+/*
+ * Define the opaque OH_AbilityContext.
+ * Holds per-ability state so that multiple abilities can coexist in one
+ * process without global-variable collisions.
+ *   callbacks   — C callback function pointers registered by the user
+ */
 struct OH_AbilityContext {
-    void *adapter;
     OH_AbilityCallbacks callbacks;
-    uintptr_t connection;
-};
-
-struct OH_AbilityRemoteObject {
-    SvcIdentity svc;
+    std::string moduleName;
+    mutable std::mutex resourceMutex;
+    OHOS::AbilityResourceRef resource;
 };
 
 namespace OHOS {
+namespace {
+std::atomic<PrepareAbilityResource> g_prepareResource {nullptr};
 
-static OH_AbilityContext *g_bridgeCtx = nullptr;
-
-#ifdef ABILITY_WINDOW_SUPPORT
-class NativeBridgeSlice : public OHOS::AbilitySlice {
-public:
-    NativeBridgeSlice() = default;
-    ~NativeBridgeSlice() override = default;
-
-    void OnStart(const Want &want) override
+void ClearAbilityResource(OH_AbilityContext *ctx)
+{
+    AbilityResourceRef resource;
     {
-        RootView *root = RootView::GetInstance();
-        root->Resize(Screen::GetInstance().GetWidth(), Screen::GetInstance().GetHeight());
-        root->SetStyle(STYLE_BACKGROUND_COLOR, Color::Black().full);
-        if (g_bridgeCtx != nullptr && g_bridgeCtx->callbacks.OnCreate != nullptr) {
-            g_bridgeCtx->callbacks.OnCreate(g_bridgeCtx);
-        }
-        SetUIContent(root);
-        root->Invalidate();
-        AbilitySlice::OnStart(want);
+        std::lock_guard<std::mutex> guard(ctx->resourceMutex);
+        resource = ctx->resource;
+        ctx->resource = {};
     }
-};
-REGISTER_AS(NativeBridgeSlice)
-#endif
+    if (resource.state != nullptr) {
+        resource.release(resource.state);
+    }
+}
 
+void PrepareResource(OH_AbilityContext *ctx)
+{
+    auto prepare = g_prepareResource.load();
+    if (prepare == nullptr) {
+        return;
+    }
+    const auto &module = ctx->moduleName.empty() ? AbilityEnvImpl::GetInstance().GetModuleName() : ctx->moduleName;
+    ClearAbilityResource(ctx);
+    auto resource = prepare({GetBundleName(), GetSrcPath(), module.c_str()});
+    std::lock_guard<std::mutex> guard(ctx->resourceMutex);
+    ctx->resource = resource;
+}
+} // namespace
+
+void RegisterAbilityResourceProvider(PrepareAbilityResource prepare)
+{
+    g_prepareResource.store(prepare);
+}
+
+AbilityResourceRef AcquireAbilityResource(const OH_AbilityContext *context)
+{
+    if (context == nullptr) {
+        return {};
+    }
+    std::lock_guard<std::mutex> guard(context->resourceMutex);
+    auto resource = context->resource;
+    if (resource.state != nullptr) {
+        resource.retain(resource.state);
+    }
+    return resource;
+}
+
+/*
+ * NativeAbilityAdapter inherits from OHOS::Ability and bridges lifecycle
+ * callbacks to the C function pointers stored in the OH_AbilityContext
+ * passed to its constructor.
+ *
+ * Mapping from C++ Ability lifecycle to the SDD-defined C callbacks:
+ *   C++ OnStart      -> C OnCreate  (ability is being created)
+ *   C++ OnActive     -> C OnForeground (ability becomes visible)
+ *   C++ OnBackground -> C OnBackground
+ *   C++ OnStop       -> C OnDestroy  (ability is being destroyed)
+ */
 class NativeAbilityAdapter : public OHOS::Ability {
 public:
-    explicit NativeAbilityAdapter(OH_AbilityContext *ctx) : ctx_(ctx)
-    {
-        ctx_->adapter = this;
-    }
-
+    explicit NativeAbilityAdapter(OH_AbilityContext *ctx) : ctx_(ctx) {}
     ~NativeAbilityAdapter() override
     {
-        if (ctx_->adapter == this) {
-            ctx_->adapter = nullptr;
-        }
+        ClearAbilityResource(ctx_);
     }
 
     void OnStart(const Want &want) override
     {
-#ifdef ABILITY_WINDOW_SUPPORT
-        if (abilitySliceManager_ != nullptr) {
-            SetMainRoute("NativeBridgeSlice");
-            Ability::OnStart(want);
-            return;
-        }
-#endif
-#ifdef ABILITY_WINDOW_SUPPORT
-        delete abilitySliceManager_;
-        abilitySliceManager_ = nullptr;
-        RootView *fallbackRoot = nullptr;
-        if (abilityWindow_ != nullptr) {
-            fallbackRoot = RootView::GetInstance();
-            fallbackRoot->Resize(Screen::GetInstance().GetWidth(), Screen::GetInstance().GetHeight());
-            fallbackRoot->SetStyle(STYLE_BACKGROUND_COLOR, Color::Black().full);
-        }
-#endif
+        PrepareResource(ctx_);
         if (ctx_->callbacks.OnCreate != nullptr) {
-            OH_Want ohWant;
-            ohWant.ownedWant = nullptr;
-            ohWant.ownedElement = nullptr;
-            ohWant.internalWant = const_cast<Want *>(&want);
             ctx_->callbacks.OnCreate(ctx_);
         }
 #ifdef ABILITY_WINDOW_SUPPORT
-        if (fallbackRoot != nullptr) {
-            SetUIContent(fallbackRoot);
-            fallbackRoot->Invalidate();
+        // C API pages use the UI RootView directly and have no AbilitySlice route.
+        delete abilitySliceManager_;
+        abilitySliceManager_ = nullptr;
+        if (abilityWindow_ != nullptr) {
+            RootView *root = RootView::GetInstance();
+            if (root->GetWidth() <= 0 || root->GetHeight() <= 0) {
+                root->Resize(Screen::GetInstance().GetWidth(), Screen::GetInstance().GetHeight());
+            }
+            if (root->GetWidth() > 0 && root->GetHeight() > 0) {
+                SetUIContent(root);
+            }
             if (!abilityWindow_->HasAttachedRootView()) {
                 delete abilityWindow_;
                 abilityWindow_ = nullptr;
@@ -128,14 +148,6 @@ public:
         }
 #endif
         Ability::OnStart(want);
-    }
-
-    void OnInactive() override
-    {
-        if (ctx_->callbacks.OnInactive != nullptr) {
-            ctx_->callbacks.OnInactive(ctx_);
-        }
-        Ability::OnInactive();
     }
 
     void OnActive(const Want &want) override
@@ -161,22 +173,11 @@ public:
 
     void OnStop() override
     {
-        if (ctx_->callbacks.OnStop != nullptr) {
-            ctx_->callbacks.OnStop(ctx_);
-        }
         if (ctx_->callbacks.OnDestroy != nullptr) {
             ctx_->callbacks.OnDestroy(ctx_);
         }
+        ClearAbilityResource(ctx_);
         Ability::OnStop();
-    }
-
-    const SvcIdentity *OnConnect(const Want &want) override
-    {
-        return nullptr;
-    }
-
-    void OnDisconnect(const Want &want) override
-    {
     }
 
 private:
@@ -187,251 +188,144 @@ private:
 
 using OHOS::NativeAbilityAdapter;
 
-OH_AbilityErrCode OH_Ability_Register(const OH_Want *want,
-                                      const OH_AbilityCallbacks *callbacks,
-                                      OH_AbilityContext **ctx)
+namespace {
+// The scheduler dispatches these callbacks on the AbilityMain event loop.
+OH_AbilityCallbacks g_applicationCallbacks;
+bool g_enteredForeground;
+bool g_destroyed;
+
+void OnEntryForeground(OH_AbilityContext *ctx)
 {
-    if (callbacks == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+    g_enteredForeground = true;
+    if (g_applicationCallbacks.OnForeground != nullptr) {
+        g_applicationCallbacks.OnForeground(ctx);
+    }
+}
+
+void OnEntryDestroy(OH_AbilityContext *ctx)
+{
+    if (g_applicationCallbacks.OnDestroy != nullptr) {
+        g_applicationCallbacks.OnDestroy(ctx);
+    }
+    g_destroyed = true;
+}
+
+OH_AbilityRuntime_ErrorCode RegisterNativeAbilityByName(const char *abilityName,
+    const OH_AbilityCallbacks *callbacks, OH_AbilityContext **ctx)
+{
+    if (abilityName == nullptr || *abilityName == '\0' || callbacks == nullptr) {
+        return OH_ABILITY_RUNTIME_ERROR_CODE_PARAM_INVALID;
     }
 
     OH_AbilityContext *context = new (std::nothrow) OH_AbilityContext();
     if (context == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
+        return OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
     }
     context->callbacks = *callbacks;
-    context->connection = 0;
+    auto *adapter = new (std::nothrow) NativeAbilityAdapter(context);
+    if (adapter == nullptr) {
+        delete context;
+        return OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
+    }
 
-    std::string abilityName = "NativeAbility";
-    if (want != nullptr && want->internalWant != nullptr && want->internalWant->element != nullptr &&
-        want->internalWant->element->abilityName != nullptr) {
-        abilityName = want->internalWant->element->abilityName;
-    } else if (want != nullptr && want->ownedWant != nullptr && want->ownedWant->element != nullptr &&
-               want->ownedWant->element->abilityName != nullptr) {
-        abilityName = want->ownedWant->element->abilityName;
+    const std::string *loadingModule = OHOS::AbilityEnvImpl::GetLoadingModule();
+    if (loadingModule != nullptr) {
+        context->moduleName = *loadingModule;
+    } else {
+        const char *module = std::getenv("OHOS_NATIVE_MODULE");
+        if (module != nullptr) {
+            context->moduleName = module;
+        }
     }
     OHOS::AbilityLoader::GetInstance().RegisterAbility(abilityName,
-        [context]() -> OHOS::Ability* { return new (std::nothrow) NativeAbilityAdapter(context); });
-    OHOS::g_bridgeCtx = context;
-
+        [adapter]() -> OHOS::Ability * { return adapter; });
     if (ctx != nullptr) {
         *ctx = context;
     }
+    return OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR;
+}
+} // namespace
 
-    return OH_ABILITY_ERR_OK;
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+OH_AbilityRuntime_ErrorCode RegisterNativeAbility(const AbilityBase_Want *want,
+                                                  const OH_AbilityCallbacks *callbacks,
+                                                  OH_AbilityContext **ctx)
+{
+    std::string abilityName = "NativeAbility";
+    if (want != nullptr && !want->element.abilityName.empty()) {
+        abilityName = want->element.abilityName;
+    }
+    return RegisterNativeAbilityByName(abilityName.c_str(), callbacks, ctx);
 }
 
-OH_AbilityErrCode OH_Ability_Start(OH_AbilityContext *ctx, const OH_Want *want)
+#ifdef __cplusplus
+}
+#endif
+
+__attribute__((visibility("hidden"))) int RunNativeSmallEntry(const OH_AbilityCallbacks *callbacks,
+    const std::string *loadingModule)
+{
+    const char *module = std::getenv("OHOS_NATIVE_MODULE");
+    const char *ability = std::getenv("OHOS_NATIVE_ABILITY_NAME");
+    const char *token = std::getenv("OHOS_NATIVE_TOKEN");
+    if (loadingModule == nullptr) {
+        const char *bundle = std::getenv("OHOS_NATIVE_BUNDLE_NAME");
+        if (bundle == nullptr || *bundle == '\0' || ability == nullptr || *ability == '\0' ||
+            token == nullptr || *token == '\0') {
+            std::fprintf(stderr, "OH_Ability_InitUIAbility: missing appspawn identity\n");
+            return OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
+        }
+    } else if (token != nullptr || module == nullptr || *loadingModule != module ||
+        ability == nullptr || *ability == '\0') {
+        // Never borrow another module's launch identity.
+        ability = "NativeAbility";
+    }
+
+    AbilityBase_Want want {};
+    want.element.abilityName = (ability != nullptr) ? ability : "NativeAbility";
+    if (loadingModule == nullptr) {
+        g_applicationCallbacks = *callbacks;
+        OH_AbilityCallbacks registered = *callbacks;
+        registered.OnForeground = OnEntryForeground;
+        registered.OnDestroy = OnEntryDestroy;
+        g_enteredForeground = false;
+        g_destroyed = false;
+        if (RegisterNativeAbility(&want, &registered, nullptr) != OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR) {
+            return OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
+        }
+        const int status = AbilityMain(token);
+        return status == 0 && g_enteredForeground && g_destroyed ?
+            OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR : OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
+    }
+    if (RegisterNativeAbility(&want, callbacks, nullptr) != OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR) {
+        return OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
+    }
+    return OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR;
+}
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+OH_AbilityRuntime_ErrorCode OH_AbilityRuntime_StartSelfUIAbility(AbilityBase_Want *want)
 {
     if (want == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+        return OH_ABILITY_RUNTIME_ERROR_CODE_PARAM_INVALID;
     }
 
-    Want internalWant;
-    if (want->internalWant != nullptr) {
-        internalWant = *want->internalWant;
-    } else if (want->ownedWant != nullptr) {
-        internalWant = *want->ownedWant;
-    } else {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+    ::Want internalWant {};
+    if (!BuildLiteWant(*want, internalWant)) {
+        ::ClearWant(&internalWant);
+        return OH_ABILITY_RUNTIME_ERROR_CODE_PARAM_INVALID;
     }
-
     int ret = ::StartAbility(&internalWant);
-    return (ret == 0) ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
+    ::ClearWant(&internalWant);
+    return (ret == 0) ? OH_ABILITY_RUNTIME_ERROR_CODE_NO_ERROR : OH_ABILITY_RUNTIME_ERROR_CODE_INTERNAL;
 }
 
-OH_AbilityErrCode OH_Ability_Terminate(OH_AbilityContext *ctx, const OH_Want *want)
-{
-    if (ctx == nullptr || ctx->adapter == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-
-    NativeAbilityAdapter *adapter = static_cast<NativeAbilityAdapter *>(ctx->adapter);
-    int ret = adapter->TerminateAbility();
-    return (ret == 0) ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
+#ifdef __cplusplus
 }
-
-OH_AbilityErrCode OH_Ability_GetBundleName(const OH_AbilityContext *context,
-                                           const char **bundleName)
-{
-    if (context == nullptr || bundleName == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    const char *name = GetBundleName();
-    *bundleName = (name != nullptr) ? name : "";
-    return OH_ABILITY_ERR_OK;
-}
-
-OH_AbilityErrCode OH_Ability_GetSourcePath(const OH_AbilityContext *context,
-                                           const char **sourcePath)
-{
-    if (context == nullptr || sourcePath == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    const char *path = GetSrcPath();
-    *sourcePath = (path != nullptr) ? path : "";
-    return OH_ABILITY_ERR_OK;
-}
-
-OH_AbilityErrCode OH_Ability_GetDataPath(const OH_AbilityContext *context,
-                                         const char **dataPath)
-{
-    if (context == nullptr || dataPath == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    const char *path = GetDataPath();
-    *dataPath = (path != nullptr) ? path : "";
-    return OH_ABILITY_ERR_OK;
-}
-
-OH_AbilityErrCode OH_Ability_Stop(OH_AbilityContext *ctx, const OH_Want *want)
-{
-    if (ctx == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    if (want == nullptr) {
-        return OH_Ability_Terminate(ctx, nullptr);
-    }
-    const Want *target = GetWantForQuery(want);
-    if (target == nullptr || target->element == nullptr || target->element->bundleName == nullptr ||
-        target->element->abilityName == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    int ret = ::StopAbility(target);
-    return (ret == 0) ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
-}
-
-namespace {
-
-struct CApiConnection : public IAbilityConnection {
-    OH_AbilityConnectCallback cb {};
-    void *userData = nullptr;
-    OH_AbilityContext *ctx = nullptr;
-    OH_AbilityRemoteObject remote {};
-    bool connected = false;
-    bool disconnecting = false;
-};
-
-using Connection = std::shared_ptr<CApiConnection>;
-std::mutex g_connectionMutex;
-std::map<uintptr_t, Connection> g_connections;
-uintptr_t g_nextConnection = 0;
-
-Connection FindConnection(uintptr_t id, bool remove)
-{
-    auto it = g_connections.find(id);
-    if (it == g_connections.end()) {
-        return nullptr;
-    }
-    auto conn = it->second;
-    if (remove) {
-        conn->ctx->connection = 0;
-        g_connections.erase(it);
-    }
-    return conn;
-}
-
-void CApiOnConnectDone(ElementName *, SvcIdentity *sid, int result, void *data)
-{
-    Connection conn;
-    bool failed = result != 0 || sid == nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_connectionMutex);
-        conn = FindConnection(reinterpret_cast<uintptr_t>(data), failed);
-        if (!conn || (!failed && conn->connected)) {
-            return;
-        }
-        if (!failed) {
-            conn->remote.svc = *sid;
-            conn->connected = true;
-        }
-    }
-    if (failed) {
-        if (conn->cb.OnFailed != nullptr) {
-            conn->cb.OnFailed(result != 0 ? result : OH_ABILITY_ERR_INTERNAL, conn->userData);
-        }
-    } else if (conn->cb.OnConnect != nullptr) {
-        conn->cb.OnConnect(&conn->remote, conn->userData);
-    }
-}
-
-void CApiOnDisconnectDone(ElementName *, int, void *data)
-{
-    Connection conn;
-    {
-        std::lock_guard<std::mutex> lock(g_connectionMutex);
-        conn = FindConnection(reinterpret_cast<uintptr_t>(data), true);
-    }
-    if (conn && conn->cb.OnDisconnect != nullptr) {
-        conn->cb.OnDisconnect(conn->connected ? &conn->remote : nullptr, conn->userData);
-    }
-}
-
-} // anonymous namespace
-
-OH_AbilityErrCode OH_Ability_Connect(OH_AbilityContext *ctx, const OH_Want *want,
-    const OH_AbilityConnectCallback *callback, void *userData)
-{
-    const Want *target = GetWantForQuery(want);
-    if (ctx == nullptr || target == nullptr || callback == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    Connection conn(new (std::nothrow) CApiConnection());
-    if (!conn) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    conn->cb = *callback;
-    conn->userData = userData;
-    conn->ctx = ctx;
-    conn->OnAbilityConnectDone = CApiOnConnectDone;
-    conn->OnAbilityDisconnectDone = CApiOnDisconnectDone;
-    uintptr_t id;
-    {
-        std::lock_guard<std::mutex> lock(g_connectionMutex);
-        if (ctx->connection != 0) {
-            return OH_ABILITY_ERR_INVALID_PARAM;
-        }
-        if (g_nextConnection == UINTPTR_MAX) {
-            return OH_ABILITY_ERR_INTERNAL;
-        }
-        id = ++g_nextConnection;
-        g_connections.emplace(id, conn);
-        ctx->connection = id;
-    }
-    int ret = ConnectAbility(target, conn.get(), reinterpret_cast<void *>(id));
-    if (ret != 0) {
-        CApiOnConnectDone(nullptr, nullptr, ret, reinterpret_cast<void *>(id));
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    return OH_ABILITY_ERR_OK;
-}
-
-OH_AbilityErrCode OH_Ability_Disconnect(OH_AbilityContext *ctx,
-    const OH_AbilityConnectCallback *callback)
-{
-    if (ctx == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    Connection conn;
-    uintptr_t id;
-    {
-        std::lock_guard<std::mutex> lock(g_connectionMutex);
-        id = ctx->connection;
-        conn = FindConnection(id, false);
-        if (!conn) {
-            return OH_ABILITY_ERR_NOT_FOUND;
-        }
-        if (conn->disconnecting || !conn->connected) {
-            return OH_ABILITY_ERR_INVALID_PARAM;
-        }
-        conn->disconnecting = true;
-    }
-    if (DisconnectAbility(conn.get()) != 0) {
-        std::lock_guard<std::mutex> lock(g_connectionMutex);
-        conn->disconnecting = false;
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    CApiOnDisconnectDone(nullptr, 0, reinterpret_cast<void *>(id));
-    return OH_ABILITY_ERR_OK;
-}
-
+#endif

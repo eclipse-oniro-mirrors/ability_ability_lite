@@ -253,6 +253,19 @@ int SetNativeExecEnv(const char *bundle, const char *module, const char *token, 
     return setenv("LD_LIBRARY_PATH", libPath.c_str(), 1) != 0 ? -1 : 0;
 }
 
+class ScopedLoadingModule {
+public:
+    explicit ScopedLoadingModule(const std::string &module) : previousModule_(AbilityEnvImpl::SetLoadingModule(&module))
+    {}
+    ~ScopedLoadingModule()
+    {
+        AbilityEnvImpl::SetLoadingModule(previousModule_);
+    }
+
+private:
+    const std::string *previousModule_;
+};
+
 bool IsExecModule(const std::string &module)
 {
     const char *launched = getenv("OHOS_NATIVE_MODULE");
@@ -287,7 +300,12 @@ extern "C" int TryExecNativeAbility(const char *bundle, const char *module, cons
         return -1;  // unexpected filesystem error: fail closed instead of falling back
     }
     if (resolve == 1) {
-        // no native entry at all: caller falls back to the legacy dlopen loader
+        // The shared-library entry needs its registration name too. Only an
+        // executable may receive OHOS_NATIVE_TOKEN and start its own event loop.
+        if (setenv("OHOS_NATIVE_MODULE", module, 1) != 0 ||
+            setenv("OHOS_NATIVE_ABILITY_NAME", abilityName.empty() ? "NativeAbility" : abilityName.c_str(), 1) != 0) {
+            return -1;
+        }
         return 0;
     }
     if (SetNativeExecEnv(bundle, module, token, abilityName, path) != 0) {
@@ -642,6 +660,7 @@ void AbilityThread::PerformAppInit(const AppInfo &appInfo)
             continue;
         }
 
+        ScopedLoadingModule loadingModule(module);
         LoadModuleDepLibs(appInfo, module, useNs);
         std::string binPath = GetNativeBinPath(appInfo.srcPath, module, NATIVE_LIB_ABI);
         void *handle = LoadModuleEntry(appInfo, module, binPath, useNs);

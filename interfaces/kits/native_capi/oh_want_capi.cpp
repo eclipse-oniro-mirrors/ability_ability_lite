@@ -13,203 +13,76 @@
  * limitations under the License.
  */
 
-#include "oh_want.h"
 #include "oh_want_internal.h"
+#include <memory>
 
-#include <want.h>
-#include <element_name.h>
-#include <adapter.h>
+// The standard logger depends on the full AbilityBase runtime.
+#define ABILITYBASE_LOGE(...) ((void)0)
 
-#include <algorithm>
-#include <cstdlib>
-#include <cstring>
-#include <new>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-OH_Want *OH_Want_New(void)
+AbilityBase_Want* OH_AbilityBase_CreateWant(AbilityBase_Element element)
 {
-    OH_Want *ohWant = new (std::nothrow) OH_Want();
-    if (ohWant == nullptr) {
-        return nullptr;
-    }
-    ohWant->internalWant = nullptr;
-    ohWant->ownedElement = nullptr;
-    ohWant->ownedWant = nullptr;
-
-    ohWant->ownedWant = new (std::nothrow) ::Want();
-    if (ohWant->ownedWant == nullptr) {
-        delete ohWant;
-        return nullptr;
-    }
-    return ohWant;
+    std::unique_ptr<AbilityBase_Want> want(new AbilityBase_Want());
+    want->element = element;
+    return want.release();
 }
 
-void OH_Want_Delete(OH_Want *want)
+AbilityBase_ErrorCode OH_AbilityBase_DestroyWant(AbilityBase_Want* want)
 {
     if (want == nullptr) {
-        return;
-    }
-
-    if (want->ownedWant != nullptr) {
-        ::ClearWant(want->ownedWant);
-        want->ownedElement = nullptr;
-        delete want->ownedWant;
-        want->ownedWant = nullptr;
+        ABILITYBASE_LOGE("null want");
+        return ABILITY_BASE_ERROR_CODE_PARAM_INVALID;
     }
 
     delete want;
+    return ABILITY_BASE_ERROR_CODE_NO_ERROR;
 }
 
-OH_AbilityErrCode OH_Want_SetElement(OH_Want *want, const char *bundleName, const char *abilityName)
-{
-    if (want == nullptr || bundleName == nullptr || abilityName == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-
-    ::Want *internal = want->ownedWant;
-    if (internal == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-    ElementName element = {};
-    element.bundleName = const_cast<char *>(bundleName);
-    element.abilityName = const_cast<char *>(abilityName);
-
-    bool ok = ::SetWantElement(internal, element);
-    want->ownedElement = internal->element;
-    return ok ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
-}
-
-OH_AbilityErrCode OH_Want_SetParam(OH_Want *want, const char *key, const char *value)
-{
-    if (want == nullptr || key == nullptr || value == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-
-    ::Want *internal = want->ownedWant;
-    if (internal == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-    constexpr size_t maxPayload = UINT8_MAX - 3 * 2;
-    size_t keyLen = std::strlen(key);
-    size_t valueLen = std::strlen(value);
-    if (keyLen == 0 || valueLen == 0 || keyLen > maxPayload || valueLen > maxPayload - keyLen) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
-    }
-    bool ok = ::SetStrParam(internal, key, static_cast<uint8_t>(keyLen), value, static_cast<uint8_t>(valueLen));
-    return ok ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
-}
-
-OH_AbilityErrCode OH_Want_Clear(OH_Want *want)
+AbilityBase_ErrorCode OH_AbilityBase_SetWantElement(AbilityBase_Want* want, AbilityBase_Element element)
 {
     if (want == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+        ABILITYBASE_LOGE("null want");
+        return ABILITY_BASE_ERROR_CODE_PARAM_INVALID;
     }
-
-    ::Want *internal = want->ownedWant;
-    if (internal != nullptr) {
-        ::ClearWant(internal);
-        *internal = {};
-    }
-    want->ownedElement = nullptr;
-    return OH_ABILITY_ERR_OK;
+    want->element = element;
+    return ABILITY_BASE_ERROR_CODE_NO_ERROR;
 }
 
-OH_AbilityErrCode OH_Want_ToUri(const OH_Want *want, char **uri)
+AbilityBase_ErrorCode OH_AbilityBase_SetWantCharParam(AbilityBase_Want* want, const char* key, const char* value)
 {
-    if (want == nullptr || uri == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+    if (want == nullptr || key == nullptr || value == nullptr) {
+        ABILITYBASE_LOGE("null want");
+        return ABILITY_BASE_ERROR_CODE_PARAM_INVALID;
     }
-
-    ::Want *internal = want->ownedWant;
-    if (internal == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-#ifdef OHOS_APPEXECFWK_BMS_BUNDLEMANAGER
-    const char *result = ::WantToUri(*internal);
-    if (result == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    size_t len = std::strlen(result) + 1;
-    char *buf = static_cast<char *>(std::malloc(len));
-    if (buf == nullptr) {
-        char *tmp = const_cast<char *>(result);
-        AdapterFree(tmp);
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    std::copy(result, result + len, buf);
-    char *tmp = const_cast<char *>(result);
-    AdapterFree(tmp);
-    *uri = buf;
-    return OH_ABILITY_ERR_OK;
-#else
-    (void)internal;
-    return OH_ABILITY_ERR_NOT_SUPPORTED;
-#endif
+    want->params[std::string(key)] = std::string(value);
+    return ABILITY_BASE_ERROR_CODE_NO_ERROR;
 }
 
-void OH_Want_FreeUri(char *uri)
+#undef ABILITYBASE_LOGE
+
+bool BuildLiteWant(const AbilityBase_Want &source, ::Want &target)
 {
-    if (uri != nullptr) {
-        std::free(uri);
+    if (source.element.bundleName.empty() || source.element.abilityName.empty()) {
+        return false;
     }
-}
-
-OH_AbilityErrCode OH_Want_ParseUri(OH_Want *want, const char *uri)
-{
-    if (want == nullptr || uri == nullptr) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+    ElementName element {};
+    element.bundleName = const_cast<char *>(source.element.bundleName.c_str());
+    element.abilityName = const_cast<char *>(source.element.abilityName.c_str());
+    if (!::SetWantElement(&target, element) || target.element == nullptr ||
+        target.element->bundleName == nullptr || target.element->abilityName == nullptr) {
+        return false;
     }
-
-    ::Want *internal = want->ownedWant;
-    if (internal == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-#ifdef OHOS_APPEXECFWK_BMS_BUNDLEMANAGER
-    ::ClearWant(internal);
-    *internal = {};
-    want->ownedElement = nullptr;
-
-    ::Want *parsed = ::WantParseUri(uri);
-    if (parsed == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-    if (parsed->element != nullptr) {
-        bool ok = ::SetWantElement(internal, *parsed->element);
-        want->ownedElement = internal->element;
-        if (!ok) {
-            ::ClearWant(parsed);
-            delete parsed;
-            return OH_ABILITY_ERR_INTERNAL;
+    // Key, value and pair each have a two-byte TLV header. The pair length is uint8_t.
+    constexpr size_t maxPairPayload = UINT8_MAX - 6;
+    for (const auto &param : source.params) {
+        const auto &key = param.first;
+        const auto &value = param.second;
+        if (key.empty() || value.empty() || key.size() > maxPairPayload ||
+            value.size() > maxPairPayload - key.size() ||
+            target.dataLength > UINT16_MAX - 6 - key.size() - value.size() ||
+            !::SetStrParam(&target, key.c_str(), static_cast<uint8_t>(key.size()),
+                value.c_str(), static_cast<uint8_t>(value.size())) || target.data == nullptr) {
+            return false;
         }
     }
-
-    if (parsed->data != nullptr && parsed->dataLength > 0 &&
-        !::SetWantData(internal, parsed->data, parsed->dataLength)) {
-        ::ClearWant(parsed);
-        delete parsed;
-        ::ClearWant(internal);
-        *internal = {};
-        want->ownedElement = nullptr;
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-
-    ::ClearWant(parsed);
-    delete parsed;
-    return OH_ABILITY_ERR_OK;
-#else
-    (void)internal;
-    return OH_ABILITY_ERR_NOT_SUPPORTED;
-#endif
+    return true;
 }
-
-#ifdef __cplusplus
-}
-#endif

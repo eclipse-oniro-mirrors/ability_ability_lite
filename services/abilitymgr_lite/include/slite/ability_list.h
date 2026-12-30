@@ -39,6 +39,7 @@ public:
     AbilityRecord *Get(const char *bundleName) const;
 
     AbilityRecord *GetByTaskId(uint32_t taskId) const;
+    char *GetBundleNameByTaskId(uint32_t taskId, const AbilityThread *caller) const;
 
     void Erase(uint16_t token);
 

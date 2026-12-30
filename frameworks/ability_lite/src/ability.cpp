@@ -72,6 +72,8 @@ void Ability::OnActive(const Want &want)
 
 #ifdef ABILITY_WINDOW_SUPPORT
     DeliverAbilityLifecycle(ACTIVE, &want);
+    /* PATCH: Always show the window when becoming active, not just from
+     * BACKGROUND. Ensures launcher window is re-shown after foreground app exits. */
     if (abilityWindow_ != nullptr) {
         abilityWindow_->OnPostAbilityActive();
     }

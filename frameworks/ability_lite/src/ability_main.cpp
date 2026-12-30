@@ -31,6 +31,7 @@ int AbilityMain(const char *token)
     if (token == nullptr) {
         return -1;
     }
+    // Forked legacy children inherit appspawn IPC state. exec starts with fresh IPC state.
     if (std::getenv("OHOS_NATIVE_TOKEN") == nullptr) {
         ResetIpc();
     }

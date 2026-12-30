@@ -23,6 +23,7 @@ extern "C" {
 #endif // __cplusplus
 
 int AbilityMain(const char *token);
+/* Returns zero when the installed application uses the legacy shared-object layout. */
 int TryExecNativeAbility(const char *bundle, const char *module, const char *ability, const char *token);
 
 #ifdef __cplusplus

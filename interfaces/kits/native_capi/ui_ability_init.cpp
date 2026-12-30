@@ -17,86 +17,34 @@
 #include <atomic>
 
 #ifdef __LITEOS_M__
-OH_AbilityErrCode RunNativeMiniEntry(const OH_AbilityCallbacks *callbacks);
+int RunNativeMiniEntry(const OH_AbilityCallbacks *callbacks);
 #else
-#include <cstdio>
-#include <cstdlib>
-#include "ability_main.h"
-#include "oh_want.h"
+#include "ability_env_impl.h"
+__attribute__((visibility("hidden"))) int RunNativeSmallEntry(const OH_AbilityCallbacks *callbacks,
+    const std::string *loadingModule);
 #endif
 
-namespace {
-std::atomic_flag g_entryActive = ATOMIC_FLAG_INIT;
+extern "C" int OH_Ability_InitUIAbility(const OH_AbilityCallbacks *callbacks)
+{
+    if (callbacks == nullptr) {
+        return OH_ABILITY_RUNTIME_ERROR_CODE_PARAM_INVALID;
+    }
 #ifndef __LITEOS_M__
-OH_AbilityCallbacks g_applicationCallbacks;
-bool g_enteredForeground;
-bool g_destroyed;
-
-void OnEntryForeground(OH_AbilityContext *ctx)
-{
-    g_enteredForeground = true;
-    if (g_applicationCallbacks.OnForeground != nullptr) {
-        g_applicationCallbacks.OnForeground(ctx);
+    // A constructor can run inside an already active AbilityMain loop.
+    const auto *module = OHOS::AbilityEnvImpl::GetLoadingModule();
+    if (module != nullptr) {
+        return RunNativeSmallEntry(callbacks, module);
     }
-}
-
-void OnEntryDestroy(OH_AbilityContext *ctx)
-{
-    if (g_applicationCallbacks.OnDestroy != nullptr) {
-        g_applicationCallbacks.OnDestroy(ctx);
-    }
-    g_destroyed = true;
-}
-
-OH_AbilityErrCode RunNativeSmallEntry(const OH_AbilityCallbacks *callbacks)
-{
-    const char *bundle = std::getenv("OHOS_NATIVE_BUNDLE_NAME");
-    const char *ability = std::getenv("OHOS_NATIVE_ABILITY_NAME");
-    const char *token = std::getenv("OHOS_NATIVE_TOKEN");
-    if (bundle == nullptr || *bundle == '\0' || ability == nullptr || *ability == '\0' ||
-        token == nullptr || *token == '\0') {
-        std::fprintf(stderr, "initUIAbility: missing appspawn identity\n");
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    OH_Want *want = OH_Want_New();
-    if (want == nullptr) {
-        return OH_ABILITY_ERR_INTERNAL;
-    }
-    OH_AbilityErrCode result = OH_Want_SetElement(want, bundle, ability);
-    if (result == OH_ABILITY_ERR_OK) {
-        g_applicationCallbacks = *callbacks;
-        OH_AbilityCallbacks registered = *callbacks;
-        registered.OnForeground = OnEntryForeground;
-        registered.OnDestroy = OnEntryDestroy;
-        g_enteredForeground = false;
-        g_destroyed = false;
-        result = OH_Ability_Register(want, &registered, nullptr);
-    }
-    OH_Want_Delete(want);
-    if (result != OH_ABILITY_ERR_OK) {
-        return result;
-    }
-    const int status = AbilityMain(token);
-    return status == 0 && g_enteredForeground && g_destroyed ? OH_ABILITY_ERR_OK : OH_ABILITY_ERR_INTERNAL;
-}
 #endif
-} // namespace
-
-extern "C" OH_AbilityErrCode OH_Ability_InitUIAbility(const OH_AbilityCallbacks *callbacks)
-{
-    if (callbacks == nullptr || g_entryActive.test_and_set()) {
-        return OH_ABILITY_ERR_INVALID_PARAM;
+    static std::atomic_flag entryActive = ATOMIC_FLAG_INIT;
+    if (entryActive.test_and_set()) {
+        return OH_ABILITY_RUNTIME_ERROR_CODE_PARAM_INVALID;
     }
 #ifdef __LITEOS_M__
-    const OH_AbilityErrCode result = RunNativeMiniEntry(callbacks);
+    const int result = RunNativeMiniEntry(callbacks);
 #else
-    const OH_AbilityErrCode result = RunNativeSmallEntry(callbacks);
+    const int result = RunNativeSmallEntry(callbacks, nullptr);
 #endif
-    g_entryActive.clear();
+    entryActive.clear();
     return result;
-}
-
-extern "C" int initUIAbility(const OH_AbilityCallbacks *callbacks)
-{
-    return OH_Ability_InitUIAbility(callbacks);
 }
