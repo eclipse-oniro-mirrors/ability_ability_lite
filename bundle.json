@@ -12,7 +12,9 @@
     "component": {
         "name": "ability_lite",
         "subsystem": "ability",
-        "syscap": [],
+        "syscap": [
+            "SystemCapability.Ability.AbilityRuntime.Lite"
+        ],
         "features": [
             "ability_lite_enable_ohos_appexecfwk_feature_ability",
             "ability_lite_enable_ohos_aafwk_multi_tasks_feature",
